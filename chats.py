@@ -11,6 +11,8 @@
     chats.py stop <slug> | start <slug>   the LaunchAgent off / on (everything else stays)
     chats.py icon <slug> [--text <1-3 letters>] [--color <#rrggbb>] [--img <png/jpg/webp file> | --noimg] [--bg <#rrggbb | "">]
                                           the chat's round icon on the rail: a monogram in a colour, or a picture
+    chats.py features <slug> [--off <surveys,events,parcels | "">]
+                                          the side panel's widgets the chat goes without (none named: all on); alone: what is off
     chats.py delete <slug>                stop it, take away its Cloudflare apps, route and DNS name and its LaunchAgent; its conf
                                           and data go to ~/.local/share/agentchat-deleted/<slug>-<time> (not erased)
     add --json to any: the answer as JSON (the page's sidebar uses it)
@@ -111,7 +113,8 @@ def title_of(c: dict) -> str:
 
 def listing(reg: dict) -> list[dict]:
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
-             "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {}} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
+             "off": c.get("features_off") or []} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -364,6 +367,24 @@ def icon(slug: str, text: str | None, color: str | None, img: str | None, noimg:
     return {"slug": slug, "icon": ic}
 
 
+FEATURES = lagomcfg.FEATURES
+
+
+def features(slug: str, off: str | None) -> dict:
+    reg = load()
+    c = reg.get(slug)
+    if not c:
+        raise Fail(f"no chat {slug!r}")
+    if off is not None:
+        v = [x for x in (w.strip() for w in off.split(",")) if x]
+        bad = [x for x in v if x not in FEATURES]
+        if bad:
+            raise Fail(f"no such widget {bad[0]!r}: {', '.join(FEATURES)}")
+        c["features_off"] = [x for x in FEATURES if x in v]
+        save(reg)
+    return {"slug": slug, "off": c.get("features_off") or []}
+
+
 def main() -> None:
     a = [x for x in sys.argv[1:] if x != "--json"]
     js = "--json" in sys.argv
@@ -388,6 +409,8 @@ def main() -> None:
             def opt(k):
                 return a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else None
             r = icon(a[0], opt("--text"), opt("--color"), opt("--img"), "--noimg" in a, opt("--bg"))
+        elif cmd == "features" and a:
+            r = features(a[0], a[a.index("--off") + 1] if "--off" in a and a.index("--off") + 1 < len(a) else None)
         elif cmd == "delete" and a:
             r = delete(a[0])
         else:

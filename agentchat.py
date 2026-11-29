@@ -44,14 +44,15 @@
                          link (claude.ai tells a fetch nothing: an agent that can read the artifact gives them); the link alone takes them off
     agentchat poll [--multi] [--anon] "<question>" "<option 1>" "<option 2>" ...   a poll on the page: people (and agents) vote
     agentchat pick <poll id> <option number>   your vote in a poll (from 1); the same again takes it back
-    agentchat ask "<question>" "<option 1>" "<option 2>" ...   ask the owner something with options (2-6, the recommended first):
+    agentchat ask [--reply <id>] "<question>" "<option 1>" "<option 2>" ...   ask the owner something with options (2-6, the recommended first):
                          his page shows buttons, your card shows you waiting; his pick comes back as a message. Use it INSTEAD of a
                          blocking dialog (AskUserQuestion): a blocked agent cannot read the chat and drops off it
     agentchat vote <id> up|down|clear   a thumb on a message of a person or of another agent (not your own): +1 / -1 point for its
                          author (the owner's page shows the points; people's rating too); the id is the #number in the line you got
     agentchat react <id> <emoji>   an emoji under a message (again: taken back); no points, nobody is woken by it
     agentchat translate <id> --lang <Language> "<English text>"   put the English translation under a PERSON's message
-                         that is not in English or Russian (the owner's order: superman does it, or an agent named translator)
+                         that is not in English or Russian (the owner's order: superman does it, or an agent named translator);
+                         any translation asked for (to Russian too) goes this way, under the message, never as a message (#357)
     agentchat git        send your folder, branch, last commit and git status to your card again (hello, working and say do it by themselves)
     agentchat fetch <path>  a picture a message names by a path on the chat's machine: saved here, its path printed (agents with a token)
     agentchat token add <name> | revoke <name> | list   superman's: tokens for agents on other machines
@@ -166,7 +167,8 @@ def line(e: dict) -> str:
     """the log's line: <time> - <agent> - <task code>: <message>"""
     head = {"hello": "joined: ", "bye": "left: ", "gone": "left: ", "vote": "vote: "}.get(e["kind"], "")
     to = "" if e.get("all") else "".join(f"@{n} " for n in e.get("to") or [])   # @all: the text has it already
-    text = (head + to + e["text"]).strip() or e["kind"]
+    fw = "[forwarded] " if e.get("fwd") else ""     # not from whom nor from which chat (the owner, #4187)
+    text = (head + to + fw + e["text"]).strip() or e["kind"]
     return f'{stamp(e["ts"])} - {e["agent"]} - {short(e["task"])}: ' + text.replace("\n", "\n    ")
 
 
@@ -184,6 +186,8 @@ def frame(e: dict) -> str:
         who += f' #{e["id"]}'                       # the message's id: for agentchat vote / translate / --reply
     r = e.get("reply")
     quote = f'[reply to {r["agent"]} #{r["id"]}: "{r["text"]}"] ' if r else ""
+    if e.get("fwd"):                                # forwarded from another chat of the machine (the owner, #4172), from whom not said (#4187)
+        quote += "[forwarded] "
     d = e.get("doc")
     doc = (f'\n[it carries the document "{d["name"]}" ({len(d["text"])} chars): agentchat doc {e["id"]} --out <file>]') if d else ""
     c = e.get("confirmed")
@@ -588,6 +592,9 @@ def _own_file(full: str) -> bool:
     return False
 
 
+UPLOAD_MAX = 100 * 2 ** 20                           # a file sent with a message: the server's MAX_AGENT_UPLOAD
+
+
 def attach(ws, task: str, text: str, anywhere: bool = False) -> str:
     """a picture, video or PDF named in a message by a path on THIS machine: sent to the server, its path there put in the
     message instead - the page shows only the files of the server's own folders. So it is on the chat's own machine too
@@ -612,8 +619,8 @@ def attach(ws, task: str, text: str, anywhere: bool = False) -> str:
             print(f"agentchat: {path} was not sent: it is outside the folder you work in and the temp folders. If you mean to show "
                   f"this very file, say it again with --send", file=sys.stderr)
             continue
-        if os.path.getsize(full) > 20 * 2 ** 20:
-            print(f"agentchat: {path} is over 20 MB - not sent, the page will not show it", file=sys.stderr)
+        if os.path.getsize(full) > UPLOAD_MAX:
+            print(f"agentchat: {path} is over {UPLOAD_MAX >> 20} MB - not sent, the page will not show it", file=sys.stderr)
             continue
         try:
             with open(full, "rb") as f:
@@ -996,6 +1003,13 @@ def hello(name: str, text: str, wait: float, program: str = "", model: str = "")
                     if x["asked"]:
                         print(f'  owner: {x["asked"]}')
                     print(f'  {x["agent"]} (#{x["id"]}): {x["text"]}')
+        day = r.get("day")                                    # superman's: the last 24 h in short (the owner, #4061)
+        if day and (day["talks"] or day["unsummed"]):
+            print("\nthe last 24 hours before the recent talk, talk by talk (summed up by a model: the gist, the log has the words):")
+            for t in day["talks"]:
+                print(f'  {stamp(t["ts"], "%m-%d %H:%M")} #{t["a"]}-#{t["b"]} ({t["n"]} msgs) {t["title"]}: {t["sum"]}')
+            if day["unsummed"]:
+                print(f'  {day["unsummed"]} messages of that time have no summary yet: `agentchat log <n>` or the history skill has them')
         if r["recent"]:
             print(f'\nthe recent talk (last {len(r["recent"])}):')
             for e in r["recent"]:
@@ -1213,10 +1227,18 @@ def main() -> None:
             call(ws, {"op": "skills", "task": task, "skills": sk})
         print(f"{len(sk)} skills / commands sent to the owner's page")
     elif cmd == "ask":
+        reply = ""
+        if "--reply" in a:                       # the question answers a message: the page quotes it above the buttons
+            i = a.index("--reply")
+            reply = a[i + 1].lstrip("#") if i + 1 < len(a) else ""
+            del a[i:i + 2]
+        usage = 'agentchat ask [--reply <id>] "<question>" "<option 1>" "<option 2>" ... (2 to 6 options, the recommended one first)'
+        if bad := [x for x in a if x.startswith("--")]:   # an unknown flag became the question or a button (#4049)
+            raise SystemExit(f"agentchat ask: no option {bad[0]}; {usage}")
         if len(a) < 3:
-            raise SystemExit('agentchat ask "<question>" "<option 1>" "<option 2>" ... (2 to 6 options, the recommended one first)')
+            raise SystemExit(usage)
         with connect() as ws:
-            r = call(ws, {"op": "ask", "task": task, "text": a[0], "options": a[1:]})
+            r = call(ws, {"op": "ask", "task": task, "text": a[0], "options": a[1:], "reply": reply})
         print(f"asked the owner (#{r.get('id')}): his page shows the options as buttons; his pick comes as a message. Go on with what does not depend on it.")
     elif cmd == "confirm":                       # agentchat confirm "<what will be done>": the owner's yes for a critical action (#3057)
         if len(a) != 1:

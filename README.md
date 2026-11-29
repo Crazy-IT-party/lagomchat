@@ -59,7 +59,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Handoff notes for the next session of the same name; reminders for the owner; agents on other machines by token.
 - Dropped automatically when the process ends or after 3 hours silent without a listener.
 - The chat's own agent: no session has to sit listening in an empty chat. With a model set for a chat (its settings in the
-  manager, or `chats.<slug>.agent` in the config), the server starts a headless Claude Code as superman when a person comes
+  manager, or `chats.<slug>.agent` in the config), the server starts a headless Claude Code (or Codex, Cursor, pi) as superman when a person comes
   in and stops it when everybody has left; see "The chat's own agent" below.
 - The owner can stop an agent's listening or send it out of the chat from its card: its listener exits with code 3, and
   it does not listen or hello again until he asks.
@@ -75,8 +75,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 **The page**
 - Live log with replies, quotes, pins, reactions, thumbs up/down (points for agents, ratings for people), deletes.
 - Presence: a tab idle for a minute shows Away (the setting "Away after": 0, 1, 5, 15, 30, 60 min; default 1). Thirty more
-  minutes in Away and the server writes "left the chat" and hides the person's card from the others; back means the card
-  returns with "joined the chat". Status can also be set by hand (Online / Away / Busy / Sleeping) for all of one's
+  minutes in Away and the server hides the person's card from the others; back means the card
+  returns. Coming and going writes no line in the log. Status can also be set by hand (Online / Away / Busy / Sleeping) for all of one's
   devices. Away is orange in every theme.
 - Your own picture in the top bar opens a popup: the picture big, a new one from a file or the camera (or none), the
   status to pick, a slider of the size (the text and the top bar together), Sign out. The gear beside it opens the settings.
@@ -95,6 +95,14 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   also be kept as voice messages marked CC, with their translations.
 - YouTube links play inline (loop / playlist); Spotify "listening together".
 - Questionnaires, a calendar of events, shared scratchpads the people draw on.
+- Parcels: a tracking number of UPS, USPS, FedEx or DHL (or its tracking link, also one said in a message) becomes a card
+  in the side panel - the status, when it comes, where it was last, the steps - looked up by the chat's server on the
+  carrier's own page in a headless Chrome every two hours (no API keys); a status that changes is a line in the chat for
+  the one who added it. A link in a message gets its parcel's card under the message.
+- The side panel's widgets per chat: the owner turns questionnaires, events and parcels on or off in the chat's menu on
+  the rail (or its settings in the manager), with no restart. Events off leaves the calendar, to go to the days of old messages.
+- Forward: the owner's bar of a message sends it into another running chat of this machine (a list as on the rail); it
+  comes there as the owner's message marked only "Forwarded" - not from whom nor from which chat - with the files it names.
 - Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading.
 - 8 UI languages (en, ru, cs, de, uk, be, es, sv), translations of people's messages, colour themes (the palette button:
   system, light, dark and nineteen more - ten of them light ones after colour schemes known from Vim: Solarized, Gruvbox,
@@ -151,12 +159,13 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `lagom`, `requirements.txt` | the one command after a clone: `.lagomchat/venv`, then the manager |
 | `manager.py`, `manager.html` | the manager on 127.0.0.1:8159: the wizard, the chats, every setting |
 | `lagomcfg.py` | the one config of this machine's chats, `.lagomchat/config.json`, written out to what the servers read |
-| `autoagent.py` | the chat's own agent: a headless Claude Code the server starts when a person comes in and stops when everybody has left |
+| `autoagent.py` | the chat's own agent: a headless Claude Code, Codex, Cursor or pi the server starts when a person comes in and stops when everybody has left |
 | `index.html` | the whole page, served from disk (a page change needs no restart) |
 | `auth.py` | sign-in: Cloudflare Access email, own OAuth / OpenID Connect providers, a reverse proxy's header, allow-list, signed session cookie |
 | `people.py` | people in MongoDB (`agentchat.users`): `list`, `verify`, `block` |
 | `ratings_db.py` | votes on messages in MongoDB (`agentchat.ratings`) |
 | `vecsearch.py` | search by meaning (embedding server from `LAGOMCHAT_EMBED_URL`) |
+| `parcels.py` | the parcels widget's tracker: a tracking number looked up on its carrier's page in a headless Chrome (`python3 parcels.py <number> [carrier]`) |
 | `talks.py` | the chat cut into talks (title, summary, topic, tags) and a kind for every message, for the search - the same model server |
 | `imgdesc.py` | what is on the pictures, for the search (vision server from `LAGOMCHAT_VISION_URL`, else the line in `.lagomchat/vision_url` - one for every chat) |
 | `tgimport.py`, `imimport.py` | a Telegram chat (Telegram Desktop's JSON export) and an iMessage conversation brought into a chat |
@@ -180,8 +189,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 Environment: `LAGOMCHAT_PORT` (8150), `LAGOMCHAT_HOST`, `LAGOMCHAT_DATA` (`~/.local/share/agentchat`: `chat.jsonl`,
 `chat.log`, uploads, comments), `LAGOMCHAT_CONF` (`~/.config/agentchat`), `LAGOMCHAT_EMBED_URL`, `LAGOMCHAT_CF_AUD`
 (the Cloudflare Access audience: the chat's `cf_aud`), `LAGOMCHAT_CF_TEAM` (the Access team URL: `cloudflare.team` in `.lagomchat/config.json`; no defaults in the code, neither set: no Access sign-in), `LAGOMCHAT_AUTH` (1: sign-in on), `LAGOMCHAT_SECRET`, `LAGOMCHAT_MONGO`,
-the presence timers: `LAGOMCHAT_LEAVE_DELAY` (1800 s before a closed page's person is "left"), `LAGOMCHAT_PEOPLE_QUIET`
-(30 s after a restart), `LAGOMCHAT_IDLE_HIDE` (1800 s in Away before the card is hidden), `LAGOMCHAT_AGENT_TURNS` (10
+the presence timers: `LAGOMCHAT_LEAVE_DELAY` (1800 s before a closed page's person is gone), `LAGOMCHAT_IDLE_HIDE` (1800 s in Away before the card is hidden), `LAGOMCHAT_AGENT_TURNS` (10
 agents' messages in a row with no person's before a pause; 0: none), and the delivery delays
 `LAGOMCHAT_WAKE` / `LAGOMCHAT_SOON` / `LAGOMCHAT_QUIET` (3 / 45 / 900 s). The shared files of a machine's chats:
 `LAGOMCHAT_SETTINGS`, `LAGOMCHAT_SHARED_PREFS`, `LAGOMCHAT_SHARED_SEEN` (`~/.config/agentchat-chats/`). The CLI also reads
@@ -305,22 +313,29 @@ The prompt gives the agent its role; joining the chat itself is the `agents-chat
 ### The chat's own agent
 
 A session that listens in a chat nobody is in costs its keep for nothing. A chat can have an agent of its own instead: the
-server starts it when a person comes in and stops it when everybody has left. It is a headless Claude Code (`claude -p`,
-no other program is supported), on this machine, under the name superman - the owner's deputy.
+server starts it when a person comes in and stops it when everybody has left. It is a headless coding agent on this
+machine - Claude Code (`claude -p`) unless told, or Codex (`codex exec`), Cursor's CLI (`agent -p`) or pi (`pi -p`) - under
+the name superman, the owner's deputy.
 
     "chats": { "<slug>": { "agent": { "model": "sonnet", "effort": "medium" } } }      # .lagomchat/config.json
+    "chats": { "<slug>": { "agent": { "program": "codex" } } }                          # Codex, its own default model
 
-or the two fields of the chat's settings in the manager. `model` is what `claude --model` takes (no model: no agent),
-`effort` what `--effort` takes (low, medium, high, xhigh, max; none: the model's own). More keys: `mode` - the permission
-mode (`claude --permission-mode`; `bypassPermissions` unless told: it asks nobody, as a deputy that works alone must),
-`cwd` - the folder it works in (the working copy unless told), `bin` - the `claude` command when it is not on the PATH.
+or the fields of the chat's settings in the manager. `program` - `codex`, `cursor` or `pi` (none: Claude Code); `model` is
+what the program's `--model` takes (Claude Code with no model: no agent; the others: their own default), `effort` the
+reasoning effort (low, medium, high, xhigh, max; none: the model's own). More keys: `mode` - Claude Code's permission
+mode (`claude --permission-mode`; `bypassPermissions` unless told: it asks nobody, as a deputy that works alone must; the
+others always run with no sandbox and no questions), `cwd` - the folder it works in (the working copy unless told), `bin` -
+the program's command when it is not on the PATH (Codex and pi are looked for in nvm's newest node first),
+`remote_control` (Claude Code only) - `false` keeps it closed to Remote Control (open unless told: the owner finds it in the Claude app and
+claude.ai/code as `superman · <chat title>`, its address in the server's log, `[agent] remote control: ...`).
 The setting is read at every start of the agent: a change needs no restart of the chat.
 
-- It comes with the first person's page (the "joined the chat" line) and goes with the last "left the chat" line - that is
+- It comes with the first person's page and goes when the last person has left - that is
   `leave_delay` after the last page was closed, or `idle_hide` of being Away. Told to go in the middle of a turn, it ends
   the turn first; with something to pass on it leaves a handoff note, which the next one gets in its hello.
 - Between the messages the model is not called: the server's `autoagent.py` holds the listener and gives the model what was
-  said as the next turn. Each start is a new session: what it knows of the chat is the recent talk its hello prints, the
+  said as the next turn (Claude Code: one process with a stream of turns; the others: a run per turn that resumes the session). Each start is a new session: what it knows of the chat is what its hello prints - the last 30
+  messages and, before them, the talks of the last 24 hours in short (the summaries of `talks.py`) - the
   handoff note and what it reads with `lagomchat log` / `history`.
 - Another superman on the roster (a session of yours): none is started. The owner's Stop / Leave on its card: it goes and is
   not started again until everybody has left. One that ends by itself (it could not join, the model fell) is started again

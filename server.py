@@ -73,17 +73,19 @@ import imimport  # noqa: E402
 from vecsearch import VecIndex  # noqa: E402
 from imgdesc import Down as VisionDown, ImgDesc, KINDS as PIC_KINDS  # noqa: E402
 import talks as talks_mod  # noqa: E402
+import parcels as parcels_mod  # noqa: E402
 
 PORT = int(os.environ.get("LAGOMCHAT_PORT", "8150"))
 PIN_KINDS = ("msg", "hello", "bye", "gone", "rename", "remind", "pjoin", "pleft")   # what may be pinned: the lines of the log too (the owner, #3507)
 PEOPLE_KINDS = ("pjoin", "pleft", "kstati", "remind")      # a person came / went, a reminder (kstati: the facts of old logs, not shown): lines of the log for the page only
-PEOPLE_LEAVE_DELAY = float(os.environ.get("LAGOMCHAT_LEAVE_DELAY", "1800"))   # gone for 30 min before "left the chat": a look in and out writes nothing (the owner, #2090)
-PEOPLE_QUIET = float(os.environ.get("LAGOMCHAT_PEOPLE_QUIET", "30"))
+PEOPLE_LEAVE_DELAY = float(os.environ.get("LAGOMCHAT_LEAVE_DELAY", "1800"))   # gone for 30 min before they count as left: a look in and out changes nothing (the owner, #2090)
 # agents talking among themselves: after this many of their messages in a row with no person's in between, the next one
 # is held and the owner gets a Continue button; any person's message starts the count again; 0: no limit (the owner, #2285)
 AGENT_TURNS = max(0, int(os.environ.get("LAGOMCHAT_AGENT_TURNS", "10") or 0))
+AGENT_PROGRAMS = ("claude", "codex", "cursor", "pi")             # what the chat's own agent may run (autoagent.py PROGRAMS, #4150)
+OWN_HELLO = "the chat's own agent: here while people are"   # its hello (autoagent.py has the same): how its lines from before #4076 are known
 AGENT_AGAIN = 300          # the chat's own agent that ended by itself (it could not join, its model fell) is started again after this long, not in a loop
-PEOPLE_IDLE_HIDE = float(os.environ.get("LAGOMCHAT_IDLE_HIDE", "1800"))   # Away for this long more -> "left the chat", the card hidden (the owner, #1550)
+PEOPLE_IDLE_HIDE = float(os.environ.get("LAGOMCHAT_IDLE_HIDE", "1800"))   # Away for this long more -> gone, the card hidden (the owner, #1550)
 DATA = Path(os.environ.get("LAGOMCHAT_DATA", Path.home() / ".local/share/agentchat"))
 HOST = socket.gethostname()
 NAME = re.compile(r"^[\w.-]{1,32}$")
@@ -119,6 +121,7 @@ REPLAY = 50                # at most this many missed events replayed to a liste
 WAKE_DELAY, SOON_DELAY, QUIET_DELAY = (float(os.environ.get(k, d)) for k, d in
                                        (("LAGOMCHAT_WAKE", 3), ("LAGOMCHAT_SOON", 45), ("LAGOMCHAT_QUIET", 900)))
 HELLO_RECENT, CLIP = 8, 240   # a hello shows the last 8 messages, each cut at 240 chars
+DEPUTY_RECENT, DAY = 30, 86400   # superman's shows the last 30, and what the chat's talks of the last 24 h were about (the owner, #4061)
 HELLO_EXAMPLES, HANDOFF_MAX = 3, 4000   # a hello also shows this many examples of each kind, and the note the last agent of that name left
 
 
@@ -162,12 +165,13 @@ class Chat:
         self.clients: dict[str, set] = {}          # task -> /ws sockets of it that get {event} frames (a hello waiting)
         self.watchers: set = set()                 # the pages
         self.viewers: dict = {}                    # a page's socket -> who it is (the people connected: owner / verified)
-        self.people_on: dict = {}                  # a person's task -> name: told as here in the log (rebuilt from it at a start)
+        self.people_on: dict = {}                  # a person's task -> name: here now (no line in the log, #4107)
         self.leaving: dict = {}                    # a person's task -> the timer of their "left" line
         self.idle_timers: dict = {}                # a person's task -> the timer that hides them after Away (#1550)
         self.away_gone: dict = {}                  # a person's task -> name: left the chat by idleness, the card hidden until back
         self.own = None                            # the chat's own agent (#4001): the process of autoagent.py while it runs
         self.own_task = ""                         # ... its task code (the session's id, given to it)
+        self.own_tasks: set[str] = set()           # ... the task codes it has had: its joined / left lines are not shown (#4076)
         self.own_wait = 0.0                        # ... not started before this time (AGENT_AGAIN after one that ended by itself)
         self.own_word = ""                         # ... what it was last told: stay / leave
         self.own_out = False                       # ... the owner stopped it or sent it out: not started again until everybody has left
@@ -199,6 +203,11 @@ class Chat:
             self.surveys: list[dict] = json.loads(self.surveys_file.read_text())
         except (OSError, ValueError):
             self.surveys = []
+        self.parcels_file = DATA / "parcels.json"              # the parcels widget (the owner, #21947): tracking numbers and what their carriers say
+        try:
+            self.parcels: list[dict] = json.loads(self.parcels_file.read_text())
+        except (OSError, ValueError):
+            self.parcels = []
         try:
             self.handoffs: dict[str, dict] = json.loads(self.handoffs_file.read_text())
         except (OSError, ValueError):
@@ -487,12 +496,16 @@ class Chat:
             a["restored"] = True
 
     def apply(self, e: dict) -> None:
+        if e.get("fwd"):
+            e["fwd"] = True        # forwarded before #4187 carried from whom and from which chat: not shown, not sent to pages
         self.events.append(e)
         t = e["task"]
-        if e["kind"] == "pjoin":
-            self.people_on[t] = e["agent"]
-        elif e["kind"] == "pleft":
-            self.people_on.pop(t, None)
+        # the chat's own agent comes and goes with the people: its joined / left lines are noise on the page (the owner, #4076).
+        # Marked here, so that the lines in the log from before the mark are known too: by its hello's words
+        if e["kind"] == "hello" and (e.get("own") or (e["agent"].lower() in DEPUTY and e["text"] == OWN_HELLO)):
+            self.own_tasks.add(t)
+        if e["kind"] in ("hello", "bye", "gone") and t in self.own_tasks:
+            e["own"] = True
         if e["kind"] == "hello":
             self.agents[t] = {"name": e["agent"], "task": t, "text": e["text"], "joined": e["ts"], "seen": e["ts"],
                               "since": e["id"], **{k: e.get(k) for k in ("pid", "start", "host", "cwd", "program", "model", "effort", "color")}}
@@ -1179,6 +1192,22 @@ class Chat:
                 else "Look at it again; only the owner's word stops your work.")
         await self.post("vote", who, text, [e["agent"]], ref=mid, d=d)
 
+    def day_talks(self, before: int) -> dict:
+        """what superman's hello tells of the last 24 h before its recent messages (the owner, #4061): the talks the model has
+        summed up (talks.py), oldest first, and how many messages of that time no summary covers yet (a talk still open, the
+        model down)"""
+        since = time.time() - DAY
+        said = [e for e in self.events if e["kind"] == "msg" and since <= e["ts"] and e["id"] < before and e["id"] not in self.deleted]
+        byid = {e["id"]: e for e in said}
+        talks, seen = [], set()
+        for a in sorted(self.talks.by_a):
+            r = self.talks.by_a[a]
+            ids = [i for i in r["ids"] if i in byid]
+            if ids and r["title"] and a not in self.deleted:
+                talks.append({"a": a, "b": r["b"], "n": r["n"], "ts": byid[ids[0]]["ts"], "title": r["title"], "sum": r["sum"]})
+                seen.update(ids)
+        return {"talks": talks, "unsummed": len(byid.keys() - seen)}
+
     def examples(self) -> dict[str, list[dict]]:
         """what a hello shows (the owner, #1026): the agents' messages he gave a thumb, newest first, one per author before a second
         of anybody. Only his votes: an example reaches every agent, and a guest's vote must not write it. A deleted message is
@@ -1438,8 +1467,9 @@ class Chat:
         a = self.agents.get(task)
         return not e.get("to") or bool(a and a["name"] in e["to"])
 
-    # a person's coming and going as lines in the log (the owner, #2246): joined at once; left 2 min after their last page went (the owner, #767), and
-    # not at all when they are back by then. A restart is neither: who was here is rebuilt from the log and has PEOPLE_QUIET to come back
+    # a person's coming and going: here at once; gone PEOPLE_LEAVE_DELAY after their last page went, and not at all when they are back by
+    # then. No line in the log any more, only noise there (the owner, #4107): who is here is the server's own count, and a restart
+    # starts it empty - the pages coming back count again
     def person_here(self, task: str) -> bool:
         return any(v.get("task") == task and not v.get("aux") for v in self.viewers.values())
 
@@ -1448,19 +1478,18 @@ class Chat:
         job = self.leaving.pop(t, None)
         if job:
             job.cancel()
-        if t in self.people_on:
-            pass
-        elif time.time() - self.started < PEOPLE_QUIET:  # the pages coming back after a restart, the first one with this code among them
-            self.people_on[t] = me["name"]
-        else:
-            await self.post("pjoin", {"name": me["name"], "task": t}, "joined the chat")
+        self.people_on[t] = me["name"]
         self.own_sync()
 
-    # the chat's own agent (the owner, #4001): no session sits listening in an empty chat - a headless Claude Code (autoagent.py)
-    # is started as superman when a person is here and told to leave when the log says everybody has left ("left the chat":
+    def person_off(self, t: str) -> None:
+        if self.people_on.pop(t, None):
+            self.own_sync()                                    # the last one went: the chat's own agent goes too (#4001)
+
+    # the chat's own agent (the owner, #4001): no session sits listening in an empty chat - a headless Claude Code, Codex, Cursor or pi (autoagent.py)
+    # is started as superman when a person is here and told to leave when everybody has left (
     # PEOPLE_LEAVE_DELAY after the last page went, or hidden by idleness). Set per chat: <conf>/agent.json, written from
-    # chats.<slug>.agent of the config - {model, effort, mode, cwd, bin}, read at every start (a change needs no restart); no
-    # model there = no agent. Another superman on the roster (a session of the owner's): none is started.
+    # chats.<slug>.agent of the config - {program, model, effort, mode, cwd, bin, remote_control}, read at every start (a change needs no
+    # restart); program: claude (none) / codex / cursor / pi (#4150). Neither a model nor another program there = no agent. Another superman on the roster (a session of the owner's): none is started.
     def own_sync(self) -> None:
         p = self.own if self.own and self.own.returncode is None else None
         if not self.people_on:
@@ -1477,7 +1506,7 @@ class Chat:
             c = json.loads((auth.CONF / "agent.json").read_text())
         except (OSError, ValueError):
             return
-        if isinstance(c, dict) and c.get("model"):
+        if isinstance(c, dict) and (c.get("model") or c.get("program") in AGENT_PROGRAMS[1:]):
             self.own_wait = time.time() + AGENT_AGAIN
             asyncio.ensure_future(self.own_run(c))
 
@@ -1490,10 +1519,14 @@ class Chat:
     async def own_run(self, c: dict) -> None:
         self.own_task = str(uuid.uuid4())
         argv = [sys.executable, str(HERE / "autoagent.py"), "--url", f"ws://127.0.0.1:{PORT}", "--session", self.own_task,
-                "--model", str(c["model"]), "--cwd", str(c.get("cwd") or HERE)]   # in the working copy unless told: where the owner's sessions work
-        for k in ("effort", "mode", "bin"):
+                "--cwd", str(c.get("cwd") or HERE)]   # in the working copy unless told: where the owner's sessions work
+        if c.get("program") in AGENT_PROGRAMS:
+            argv += ["--program", c["program"]]
+        for k in ("model", "effort", "mode", "bin"):
             if c.get(k):
                 argv += [f"--{k}", str(c[k])]
+        if c.get("remote_control", True) and c.get("program", "claude") == "claude":             # the owner reaches it from the Claude app (#4132); "remote_control": false - not
+            argv += ["--rc-name", f"superman · {self.title}"]
         try:
             self.own = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE)
         except OSError as x:
@@ -1525,12 +1558,11 @@ class Chat:
         if not vs or not all(v.get("st") == "auto" for v in vs) or t in self.away_gone:
             return
         self.away_gone[t] = name
-        if t in self.people_on:
-            await self.post("pleft", {"name": name, "task": t}, "left the chat")
+        self.person_off(t)
         await self.send_presence()
 
     async def idle_back(self, me: dict) -> None:
-        """back from Away: a person hidden by idleness is shown again and a "joined" line goes up (#1550)"""
+        """back from Away: a person hidden by idleness is shown again (#1550)"""
         t = me.get("task")
         if t and t in self.away_gone:
             self.away_gone.pop(t, None)
@@ -1539,20 +1571,13 @@ class Chat:
     def person_went(self, me: dict) -> None:
         t = me["task"]
         if t not in self.leaving and not self.person_here(t):
-            self.leaving[t] = asyncio.ensure_future(self.person_left_later(t, me["name"], PEOPLE_LEAVE_DELAY))
+            self.leaving[t] = asyncio.ensure_future(self.person_left_later(t, PEOPLE_LEAVE_DELAY))
 
-    async def person_left_later(self, t: str, name: str, delay: float) -> None:
+    async def person_left_later(self, t: str, delay: float) -> None:
         await asyncio.sleep(delay)
         self.leaving.pop(t, None)
-        if t in self.people_on and not self.person_here(t):
-            await self.post("pleft", {"name": name, "task": t}, "left the chat")
-
-    async def people_after_restart(self) -> None:
-        """who the log says is here and who did not come back after a start: they left while the server was down"""
-        await asyncio.sleep(PEOPLE_QUIET)
-        for t, name in list(self.people_on.items()):
-            if t not in self.leaving and not self.person_here(t):
-                await self.post("pleft", {"name": name, "task": t}, "left the chat")
+        if not self.person_here(t):
+            self.person_off(t)
 
     async def post(self, kind: str, a: dict, text: str, to: list | None = None, **extra) -> dict:
         e = {"id": self.next_id, "ts": round(time.time(), 3), "kind": kind, "agent": a["name"], "task": a["task"],
@@ -1575,8 +1600,8 @@ class Chat:
         await self.fanout(e)
         if kind in ("msg", "remind") and PUSH.subs and not e.get("cc"):
             asyncio.create_task(push_out(self, e))           # Web Push to the people whose pages are closed (the owner, #1445)
-        if kind == "pleft":
-            self.own_sync()                                    # the last one went: the chat's own agent goes too (#4001)
+        if kind == "msg" and "://" in e["text"]:
+            await pk_from_msg(e)                               # a tracking link is a parcel of the widget too (the owner, #21962)
         if kind == "msg" and a["task"] not in self.agents:
             self.agent_run, self.agent_paused = 0, False         # a person spoke: the agents' count starts again (#2285)
         if kind == "msg" and a["task"] == "user":
@@ -1967,19 +1992,21 @@ async def op(q: dict, ws) -> dict:
     if kind == "hello":
         if not text.strip():
             return {"ok": False, "error": "say what you are on and what you take"}
+        deputy = name.lower() in DEPUTY
         before = [dict(x, text=(x["text"][:CLIP] + "...") if len(x["text"]) > CLIP else x["text"])
-                  for x in [x for x in chat.events if x["kind"] in ("msg", "hello", "bye")][-HELLO_RECENT:]]
+                  for x in [x for x in chat.events if x["kind"] in ("msg", "hello", "bye") and not x.get("own")][-(DEPUTY_RECENT if deputy else HELLO_RECENT):]]
+        day = chat.day_talks(before[0]["id"] if before else chat.next_id) if deputy else None
         a = {"name": name, "task": task}
         if chat.meta.pop(task, None) is not None:
             chat.meta_file.write_text(json.dumps(chat.meta, ensure_ascii=False))
-        await chat.post("hello", a, text, **{k: (str(q[k])[:60] if k in ("program", "model") and q.get(k) else q.get(k))
+        await chat.post("hello", a, text, own=True if chat.own_task and task == chat.own_task else None, **{k: (str(q[k])[:60] if k in ("program", "model") and q.get(k) else q.get(k))
                                               for k in ("pid", "start", "host", "cwd", "program", "model")},
                         effort=q.get("effort") if q.get("effort") in EFFORTS else None,
                         color=color_of(q.get("color")))
         chat.clients.setdefault(task, set()).add(ws)
         chat.delivered[task] = chat.next_id - 1
         return {"ok": True, "others": [x for x in chat.roster() if x["task"] != task], "recent": before,
-                "examples": chat.examples(), "handoff": chat.handoffs.get(name.lower())}
+                "examples": chat.examples(), "handoff": chat.handoffs.get(name.lower()), "day": day}
     a = chat.find(task)
     if not a:
         return {"ok": False, "error": f"the task {task[:8]} has not joined: agentchat hello <name> \"<task>\" first"}
@@ -2340,7 +2367,8 @@ async def op(q: dict, ws) -> dict:
         opts = [" ".join(str(x).split())[:80] for x in (q.get("options") or []) if str(x).strip()][:6]
         if not text.strip() or len(opts) < 2:
             return {"ok": False, "error": 'agentchat ask "<question>" "<option 1>" "<option 2>" ... (2 to 6 options)'}
-        e = await chat.post("msg", a, text[:1200], [USER["name"]], ask=opts)
+        rep = chat.reply_ref(q.get("reply")) if q.get("reply") else None
+        e = await chat.post("msg", a, text[:1200], [USER["name"]], ask=opts, reply=rep)
         a["waiting"] = {"text": " ".join(text.split())[:140], "id": e["id"], "since": e["ts"]}
         await chat.watch_all({"type": "agents", "agents": chat.roster()})
         return {"ok": True, "id": e["id"]}
@@ -2727,7 +2755,7 @@ async def ws_ops(req: web.Request) -> web.WebSocketResponse:
     if from_proxy(req) and not tok:
         access_log(req, "refused", path=req.path, had_token="Authorization" in req.headers)
         raise web.HTTPForbidden(text="the agents' socket: direct connections or an agent's token only")
-    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=2 ** 25)       # an agent's upload: 20 MB, base64
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_AGENT_UPLOAD * 4 // 3 + 2 ** 20)   # an agent's upload, base64
     await ws.prepare(req)
     if tok:
         REMOTE_WS.setdefault(tok["task"], set()).add(ws)
@@ -3948,7 +3976,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
 
 
 async def api_chats(req: web.Request) -> web.Response:
-    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete,
+    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features,
     title, slug} - the owner only, from this host's own page"""
     v = await need_viewer(req)
     if v["role"] != "owner":
@@ -3985,6 +4013,9 @@ async def api_chats(req: web.Request) -> web.Response:
                 args += ["--img", tmp.name]
             elif q.get("noimg"):
                 args.append("--noimg")
+        elif op == "features" and slug:                  # the side panel's widgets the chat goes without (the owner, #4098)
+            off = q.get("off") if isinstance(q.get("off"), list) else []
+            args = ["features", slug, "--off", ",".join(x for x in FEATURES if x in off)]
         elif op in ("stop", "start", "delete") and slug:
             args = [op, slug]
             # this very chat stopped or deleted from its own page (the owner, #2264): its service going down would take the
@@ -4153,6 +4184,107 @@ async def manifest(req: web.Request) -> web.Response:
                               "icons": [{"src": "appicon-192.png?v=ring", "sizes": "192x192", "type": "image/png"},
                                         {"src": "appicon-512.png?v=ring", "sizes": "512x512", "type": "image/png"}]},
                              content_type="application/manifest+json")
+
+
+# forwarding a message into another chat of this machine (the owner, #4172): the owner picks the chat in the message's bar,
+# this chat's server sends the message to that chat's server on 127.0.0.1, which posts it as the owner's, marked "forwarded"
+# only: not from whom nor from which chat (the owner's privacy, #4187). One key for every chat of the machine (a file of the user's own, made by the first one to need it)
+# proves the request comes from a chat's server, not from a page or an agent. The files the message names go along: one outside
+# the uploads folder (or in an import's folder there, which the other chat would not serve) is linked into the uploads first
+def relay_key(make: bool = False) -> str:
+    key_f = SEEN_FILE.with_name("relay.key")         # beside the other files every chat of the machine shares
+    try:
+        return key_f.read_text().strip()
+    except OSError:
+        if not make:
+            return ""
+    key_f.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(key_f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_urlsafe(32) + "\n")
+    except FileExistsError:                              # another chat made it this very moment
+        pass
+    return key_f.read_text().strip()
+
+
+def fwd_files(text: str) -> str:
+    """the message's text with every file it names readable by another chat of the machine: one this chat would show (the
+    rules of api_img) but the other would not is linked (or copied) into the uploads' fwd/ folder and its path put in"""
+    up, out, fwd_dir = UPLOADS.resolve(), text, UPLOADS / "fwd"
+    for raw in dict.fromkeys(MEDIA_PATH_RE.findall(text)):
+        try:
+            p = Path(raw).resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if not p.is_file() or not any(r in p.parents for r in IMG_ROOTS) or any(x.startswith(".") for x in p.parts):
+            continue
+        if up in p.parents and not any(r in p.parents for r in IMPORT_ROOTS):
+            continue                                     # in the uploads already: every chat of the machine serves it
+        fwd_dir.mkdir(parents=True, exist_ok=True)
+        dst = fwd_dir / f"{int(time.time())}-{secrets.token_hex(3)}-{p.name[-80:]}"
+        try:
+            os.link(p, dst)
+        except OSError:
+            try:
+                shutil.copy2(p, dst)
+            except OSError:
+                continue
+        out = out.replace(raw, str(dst))
+    return out
+
+
+async def api_forward(req: web.Request) -> web.Response:
+    """POST {id, slug}: the owner forwards the message #id of this chat into the chat `slug` of this machine"""
+    v = await need_viewer(req)
+    if v["role"] != "owner":
+        return web.json_response({"ok": False, "error": "the owner's only"}, status=403)
+    if _other_site(req):
+        return web.json_response({"ok": False, "error": "refused: another site's page"}, status=403)
+    try:
+        q = await req.json()
+    except ValueError:
+        q = {}
+    q = q if isinstance(q, dict) else {}
+    mid, slug = _int(q.get("id")), str(q.get("slug") or "")[:60]
+    e = next((x for x in chat.events if x["id"] == mid), None)
+    if not e or e["kind"] != "msg" or mid in chat.deleted:
+        return web.json_response({"ok": False, "error": "no such message"})
+    try:
+        import lagomcfg
+        ch = lagomcfg.load()["chats"].get(slug)
+    except Exception:                                    # noqa: BLE001 - no config
+        ch = None
+    if not ch or not ch.get("port") or int(ch["port"]) == PORT:
+        return web.json_response({"ok": False, "error": "no such chat"})
+    text = await asyncio.to_thread(fwd_files, e.get("text") or "")
+    body = {"text": text, "doc": e.get("doc")}         # not who said it nor in which chat: the owner's privacy (#4187)
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=20)) as s, s.post(
+                f"http://127.0.0.1:{int(ch['port'])}/api/forward_in", json=body, headers={"X-Lagom-Relay": relay_key(True)}) as r:
+            res = await r.json(content_type=None)
+    except (ClientError, asyncio.TimeoutError, ValueError) as x:
+        return web.json_response({"ok": False, "error": f"the chat {slug} did not answer ({type(x).__name__}): is it running?"})
+    print(f"[fwd] #{mid} -> {slug}: {res}", flush=True)
+    return web.json_response({"ok": bool(res.get("ok")), "id": res.get("id"), "error": res.get("error"), "url": lagomcfg.chat_url(ch)})
+
+
+async def api_forward_in(req: web.Request) -> web.Response:
+    """POST {text, doc} from another chat's server of this machine (api_forward): posted here as the owner's message"""
+    key = relay_key()
+    if from_proxy(req) or req.remote not in ("127.0.0.1", "::1") or not key or \
+            not secrets.compare_digest(req.headers.get("X-Lagom-Relay", ""), key):
+        return web.json_response({"ok": False, "error": "refused"}, status=403)
+    try:
+        q = await req.json()
+    except ValueError:
+        q = {}
+    q = q if isinstance(q, dict) else {}
+    text, doc = str(q.get("text") or "")[:20000], doc_of(q)
+    if not (text.strip() or doc):
+        return web.json_response({"ok": False, "error": "empty message"})
+    e = await chat.post("msg", USER, text or "(document)", None, fwd=True, doc=doc)
+    return web.json_response({"ok": True, "id": e["id"]})
 
 
 CHAT_ICONS = Path.home() / ".config/agentchat-chats"
@@ -5279,7 +5411,7 @@ async def pdf_preview(p: Path, page: int = 1) -> Path | None:
     out.write_bytes(b"")                              # not asked again: a file that can't be drawn stays so
     return None
 MAX_VIDEO = 600 * 2 ** 20
-MAX_AGENT_UPLOAD = 20 * 2 ** 20                     # what an agent on another machine may send with a message
+MAX_AGENT_UPLOAD = 100 * 2 ** 20                    # what an agent may send with a message (the owner, #4142: was 20 MB)
 
 
 STATUS_MAX = 120
@@ -6550,6 +6682,43 @@ def _cal_save() -> None:
     tmp.replace(chat.cal_file)
 
 
+# the side panel's widgets the owner turned off for this chat in its menu on the rail (the owner, #4098): <conf>/features_off,
+# written by chats.py features from chats.<slug>.features_off of the config, one name a line. Read again when the file changes:
+# the API gives an empty widget that says it is off (the page hides it), a change by it is refused, its loops rest
+FEATURES = ("surveys", "events", "parcels")             # events: the calendar's events; the calendar itself stays (the owner, #4165)
+_FEAT: dict = {"m": None, "off": frozenset(), "told": None}
+
+
+def feat_off() -> frozenset:
+    f = auth.CONF / "features_off"
+    try:
+        m = f.stat().st_mtime_ns
+        if m != _FEAT["m"]:
+            _FEAT["m"], _FEAT["off"] = m, frozenset(x.strip() for x in f.read_text().splitlines() if x.strip() in FEATURES)
+    except OSError:
+        _FEAT["m"], _FEAT["off"] = None, frozenset()
+    return _FEAT["off"]
+
+
+def feat_shut(name: str, req: web.Request, empty: dict) -> web.Response | None:
+    """the widget's answer when it is off in this chat: GET an empty one marked off, a change refused; None: it is on"""
+    if name not in feat_off():
+        return None
+    if req.method == "GET":
+        return web.json_response({"ok": True, "off": True, **empty}, headers={"Cache-Control": "no-store"})
+    return web.json_response({"ok": False, "error": "This is turned off in this chat"})
+
+
+async def feat_watch() -> None:
+    """the pages are told when the owner turns a widget on or off: each one asks for it again (cal_loop, every 10 s)"""
+    off = feat_off()
+    if _FEAT["told"] is not None and off != _FEAT["told"]:
+        for t in ("cal", "survey", "parcels"):
+            await chat.watch_all({"type": t})
+        _PK_KICK.set()
+    _FEAT["told"] = off
+
+
 async def api_calendar(req: web.Request) -> web.Response:
     """the chat's calendar (the owner, #2704). GET: the events as this viewer sees them. POST {op: add, title, at, who: [names]}: a new one,
     its maker is in it; {op: del, id}: by its maker or the owner, who also take a participant out: {op: unwho, id, name}; {op: notify, id, offs: [minutes]}: a participant's own reminders.
@@ -6558,6 +6727,8 @@ async def api_calendar(req: web.Request) -> web.Response:
     {op: dl, id, dl}: they move the deadline of an event that still looks for its time; {op: slot, id, ats: [times]}: several slots at once;
     {op: slot / unslot, ..., for: name}: the owner manages the slots of another person of the event"""
     v = await need_viewer(req)
+    if r := feat_shut("events", req, {"events": [], "offs": CAL_OFFS}):
+        return r
     if req.method == "GET":
         return web.json_response({"ok": True, "events": _cal_out(v), "offs": CAL_OFFS}, headers={"Cache-Control": "no-store"})
     if not _same_page(req) or not v.get("task"):
@@ -6723,6 +6894,8 @@ async def api_surveys(req: web.Request) -> web.Response:
     make; {op: del, id}: his too; {op: answer, id, text}: the answer of the one who sends it, saved over the one before - an empty
     text takes it back"""
     v = await need_viewer(req)
+    if r := feat_shut("surveys", req, {"surveys": []}):
+        return r
     if req.method == "GET":
         return web.json_response({"ok": True, "surveys": _sv_out(v)}, headers={"Cache-Control": "no-store"})
     if not _same_page(req) or not v.get("task"):
@@ -6765,12 +6938,143 @@ async def api_surveys(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "surveys": _sv_out(v)})
 
 
+PK_MAX, PK_MAX_MINE = 100, 30           # parcels at most; of one person who is not the owner
+PK_EVERY, PK_AGAIN = 2 * 3600, 60       # a parcel on its way is looked up every 2 hours; the refresh button at most once a minute
+PK_KEEP = 30 * 86400                    # a delivered one stays a month, then goes by itself
+parcels_mod.PROFILE = DATA / "parcels-chrome"
+_PK_KICK = asyncio.Event()
+
+
+def _pk_out(v: dict) -> list[dict]:
+    """the parcels as this viewer sees them, the newest first: the owner and the one who added one may take it off"""
+    return [{**{k: p.get(k) for k in ("id", "num", "carrier", "label", "by_name", "made", "checked", "st", "err", "busy")},
+             "name": parcels_mod.NAMES.get(p["carrier"], p["carrier"]), "url": parcels_mod.url(p["carrier"], p["num"]),
+             "mine": v["role"] == "owner" or p["by_task"] == v.get("task")}
+            for p in sorted(chat.parcels, key=lambda p: -p["made"])]
+
+
+def _pk_save() -> None:
+    tmp = chat.parcels_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps([{k: x for k, x in p.items() if k != "busy"} for p in chat.parcels], ensure_ascii=False))
+    tmp.replace(chat.parcels_file)
+
+
+async def api_parcels(req: web.Request) -> web.Response:
+    """the parcels widget (the owner, #21947). GET: the parcels. POST {op: add, num, carrier, label}: a tracking number of UPS, USPS,
+    FedEx or DHL (or a link of its tracking page), the carrier guessed by the number's form when not given; {op: del, id}: by the one who
+    added it or the owner; {op: check, id}: looked up again now"""
+    v = await need_viewer(req)
+    if r := feat_shut("parcels", req, {"parcels": []}):
+        return r
+    if req.method == "GET":
+        return web.json_response({"ok": True, "parcels": _pk_out(v)}, headers={"Cache-Control": "no-store"})
+    if not _same_page(req) or not v.get("task"):
+        raise web.HTTPForbidden()
+    try:
+        q = await req.json()
+        assert isinstance(q, dict)
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+    op_, now = q.get("op"), time.time()
+    pk = next((p for p in chat.parcels if p["id"] == q.get("id")), None)
+    if op_ == "add":
+        num = parcels_mod.clean(q.get("num"))
+        carrier = q.get("carrier") if q.get("carrier") in parcels_mod.CARRIERS else parcels_mod.guess(num)
+        if not parcels_mod.NUM.fullmatch(num):
+            return web.json_response({"ok": False, "error": "Not a tracking number"})
+        if not carrier:
+            return web.json_response({"ok": False, "error": "Pick the carrier: the number may be any of them"})
+        if any(p["num"] == num and p["carrier"] == carrier for p in chat.parcels):
+            return web.json_response({"ok": False, "error": "This parcel is in the list already"})
+        if len(chat.parcels) >= PK_MAX or (v["role"] != "owner" and sum(1 for p in chat.parcels if p["by_task"] == v["task"]) >= PK_MAX_MINE):
+            return web.json_response({"ok": False, "error": "Too many parcels"})
+        pk = {"id": secrets.token_hex(6), "num": num, "carrier": carrier, "label": re.sub(r"\s+", " ", str(q.get("label") or "")).strip()[:80],
+              "by_task": v["task"], "by_name": _cal_me(v), "made": round(now), "checked": 0, "st": None, "err": ""}
+        chat.parcels.append(pk)
+    elif op_ == "del" and pk:
+        if not (v["role"] == "owner" or pk["by_task"] == v["task"]):
+            return web.json_response({"ok": False, "error": "not_yours"}, status=403)
+        chat.parcels.remove(pk)
+    elif op_ == "check" and pk:
+        if now - pk.get("asked", 0) < PK_AGAIN:
+            return web.json_response({"ok": True, "parcels": _pk_out(v)})
+        pk["asked"], pk["checked"] = round(now), 0
+    else:
+        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+    _pk_save()
+    print(f"[parcels] {v.get('name')}: {op_} {pk['carrier']} {pk['num']}", flush=True)
+    _PK_KICK.set()
+    await chat.watch_all({"type": "parcels"})
+    return web.json_response({"ok": True, "parcels": _pk_out(v)})
+
+
+async def pk_from_msg(e: dict) -> None:
+    """the parcels a message names by their carriers' tracking links go into the widget, as the poster's: the page shows each one's
+    card under the message (the owner, #21962)"""
+    if "parcels" in feat_off():
+        return
+    new = False
+    for carrier, num in parcels_mod.links(e["text"])[:5]:
+        mine = sum(1 for p in chat.parcels if p["by_task"] == e["task"])
+        if any(p["num"] == num and p["carrier"] == carrier for p in chat.parcels) or len(chat.parcels) >= PK_MAX or (e["task"] != "user" and mine >= PK_MAX_MINE):
+            continue
+        chat.parcels.append({"id": secrets.token_hex(6), "num": num, "carrier": carrier, "label": "", "by_task": e["task"], "by_name": e["agent"],
+                             "made": round(e["ts"]), "checked": 0, "st": None, "err": ""})
+        print(f"[parcels] {e['agent']}: #{e['id']} {carrier} {num}", flush=True)
+        new = True
+    if new:
+        _pk_save()
+        _PK_KICK.set()
+        await chat.watch_all({"type": "parcels"})
+
+
+async def parcels_loop() -> None:
+    """the parcels on their way are looked up one at a time (one Chrome): a new one or one asked for at once, the others every
+    PK_EVERY. A status that changed is a line in the chat for the one who added the parcel; a delivered one is not looked up again"""
+    while True:
+        try:
+            now = time.time()
+            on = "parcels" not in feat_off()            # off in this chat: nothing is looked up till it is on again
+            for p in [p for p in chat.parcels if on and p.get("st") and p["st"].get("done") and now - p.get("checked", 0) > PK_KEEP]:
+                chat.parcels.remove(p)
+                _pk_save()
+                await chat.watch_all({"type": "parcels"})
+            due = sorted((p for p in chat.parcels if on and not (p.get("st") or {}).get("done") and now - p.get("checked", 0) > PK_EVERY),
+                         key=lambda p: p.get("checked", 0))
+            if due:
+                p = due[0]
+                p["busy"] = True
+                await chat.watch_all({"type": "parcels"})
+                r = await parcels_mod.track(p["carrier"], p["num"])
+                p.pop("busy", None)
+                if p in chat.parcels:
+                    p["checked"] = round(time.time())
+                    if r.get("err"):
+                        p["err"] = r["err"]
+                    else:
+                        old = (p.get("st") or {}).get("status")
+                        p["st"], p["err"] = r, ""
+                        if old and old != r["status"]:
+                            await chat.post("remind", {"name": p["by_name"], "task": p["by_task"]}, f'{p["label"] or p["num"]}: {r["status"]}',
+                                            to=[p["by_name"]], pk={"id": p["id"], "label": p["label"] or p["num"], "status": r["status"]})
+                    print(f"[parcels] {p['carrier']} {p['num']}: {r.get('status') or r.get('err')}", flush=True)
+                    _pk_save()
+                await chat.watch_all({"type": "parcels"})
+                continue
+        except Exception as x:
+            print(f"[parcels] {x!r}", flush=True)
+        _PK_KICK.clear()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(_PK_KICK.wait(), 60)
+
+
 async def cal_loop() -> None:
     """every 10 s: a participant who asked is told a day / an hour / 10 / 5 minutes before the event, as a reminder for them alone"""
     while True:
         try:
+            await feat_watch()
             now, dirty = time.time(), False
-            for e in list(chat.cal):
+            for e in list(chat.cal if "events" not in feat_off() else ()):      # off in this chat: no reminders
                 if e not in chat.cal:                            # deleted while a line of this pass was being posted
                     continue
                 if (e["at"] or e.get("made", 0) + 2 * CAL_KEEP) < now - CAL_KEEP:      # one that never found its time: three months
@@ -7648,6 +7952,8 @@ Exit code 2 of listen: say hello again, then listen. Exit code 3: the owner stop
 - To somebody: `lagomchat say --to <name> "..."`; to the owner: `--to owner`.
 - A question for the owner with buttons: `lagomchat ask "<question>" "<option 1>" "<option 2>"` instead of waiting for him in your terminal.
 - What you are doing now: `lagomchat working "<what>"`.
+- A translation of a message (to any language) goes UNDER that message, never as a message or a reply of its own (the owner, #357):
+  `lagomchat translate <id> --lang <its language> "<the translated text>"`.
 - ALWAYS NAME A FILE BY ITS FULL PATH (the owner, #3933): a picture, a screenshot, a short video or a PDF for the others to
   see or to download is named in the message by its full path, from the root - never a name alone, never a path from the
   folder you work in. The command sends it and prints `sent <your path> -> <its path in the chat>`, and the page shows the
@@ -7889,7 +8195,6 @@ async def talk_loop() -> None:
 
 
 async def on_start(app):
-    asyncio.ensure_future(chat.people_after_restart())
     app["vec"] = asyncio.create_task(vec_loop())
     app["pics"] = asyncio.create_task(img_loop())
     app["talks"] = asyncio.create_task(talk_loop())
@@ -7900,6 +8205,7 @@ async def on_start(app):
     app["version"] = asyncio.create_task(version_loop())
     app["remind"] = asyncio.create_task(remind_loop())
     app["cal"] = asyncio.create_task(cal_loop())
+    app["parcels"] = asyncio.create_task(parcels_loop())
     app["owner"] = asyncio.create_task(owner_loop())
     app["prefs"] = asyncio.create_task(prefs_loop())
 
@@ -7989,6 +8295,7 @@ def main():
     app.router.add_get("/api/shot/{name}", api_shot)
     app.router.add_get("/api/release", api_release)
     app.router.add_route("*", "/api/calendar", api_calendar)
+    app.router.add_route("*", "/api/parcels", api_parcels)
     app.router.add_route("*", "/api/surveys", api_surveys)
     app.router.add_route("*", "/api/import", api_import)
     app.router.add_get("/api/clocks", api_clocks)
@@ -7999,6 +8306,8 @@ def main():
     app.router.add_route("*", "/api/pr/comments", api_pr_comments)
     app.router.add_route("*", "/api/pr/review", api_pr_review)
     app.router.add_route("*", "/api/chats", api_chats)
+    app.router.add_post("/api/forward", api_forward)
+    app.router.add_post("/api/forward_in", api_forward_in)
     app.router.add_get("/api/chaticons", api_chaticons)
     app.router.add_get("/api/chatnew", api_chatnew)
     app.router.add_post("/api/seen", api_seen)

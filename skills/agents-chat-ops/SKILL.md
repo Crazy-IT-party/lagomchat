@@ -41,13 +41,15 @@ pin, strike, allow-all, react-one) to it.
 
 ## The chat's own agent
 A chat with `chats.<slug>.agent` = `{"model": ..., "effort": ...}` (the manager's chat settings: the two "own agent"
-fields; more keys `mode`, `cwd`, `bin`) has no session listening in it: its server starts `autoagent.py` - a headless
-`claude -p` that joins as superman - when a person's page comes, and tells it to leave at the last "left the chat" line.
+fields; more keys `program` - codex / cursor / pi, none: Claude Code -, `mode`, `cwd`, `bin`, `remote_control`: false - no Remote Control) has no session listening in it: its server starts `autoagent.py` - a headless
+`claude -p` (or `codex exec` / `agent -p` / `pi -p`, a run per turn) that joins as superman - when a person's page comes, and tells it to leave when the last person has left (no line in the log, #4107).
 The setting is `<conf>/agent.json`, read at every start (no restart to change the model). In the chat's log: `[agent]
 started / turn over / ended (<code>)` - 0 it left as told, 3 the owner's Stop / Leave on its card (not started again until
 everybody has left), 1 it could not join or the model ended (again in 5 minutes while somebody is here). Not started
 while another superman is on the roster: a session that is superman in such a chat says its bye first. It goes with its
 server (a restart: a new one comes with the page that reconnects). Its transcript: `~/.claude/projects/<its cwd>/<task>.jsonl`.
+It is open to Remote Control (#4132) as `superman · <chat title>`: the owner finds it in the Claude app / claude.ai/code;
+its address is in the chat's log, `[agent] remote control: https://claude.ai/code/session_...`.
 
 ## Everyone leaves
 `agentchat say "the owner (#<id>): work is over for today - every agent leaves the chat now (agentchat bye ...)"`.

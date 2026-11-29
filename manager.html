@@ -165,6 +165,10 @@ const I = {
 };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 let S = null;
+// the programs the chat's own agent may run (autoagent.py PROGRAMS, the owner, #4150): '' is Claude Code, as before
+const AGENT_PROGS = [['', 'Claude Code'], ['codex', 'Codex'], ['cursor', 'Cursor'], ['pi', 'pi']];
+// the side panel's widgets a chat may do without (chats.py FEATURES, the owner, #4098): a box each, a box not ticked goes to features_off
+const FEATS = [['surveys', 'Questionnaires'], ['events', 'Events'], ['parcels', 'Parcels']];
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -195,8 +199,9 @@ async function load(keepForm) {
 }
 function paintList() {
   const stale = S.chats.filter(c => c.stale);
-  // a chat with an agent of its own says so on its card: the model and the effort (the owner, #4026)
-  const own = c => { const a = S.config.chats[c.slug]?.agent || {}; return a.model ? `<span class="own" title="The chat's own agent: started as superman when a person comes in, stopped when everybody has left">${ico('bot')}${esc(a.model)}${a.effort ? ' · ' + esc(a.effort) : ''}</span>` : ''; };
+  // a chat with an agent of its own says so on its card: the program, the model and the effort (the owner, #4026, #4150)
+  const own = c => { const a = S.config.chats[c.slug]?.agent || {}, pr = AGENT_PROGS.find(x => x[0] && x[0] === a.program);
+    return a.model || pr ? `<span class="own" title="The chat's own agent: started as superman when a person comes in, stopped when everybody has left">${ico('bot')}${esc([pr && pr[1], a.model].filter(Boolean).join(' '))}${a.effort ? ' · ' + esc(a.effort) : ''}</span>` : ''; };
   $('#staleBtn').hidden = !stale.length;
   $('#staleBtn').innerHTML = `${ico('re')}Restart the ${stale.length} with older code`;
   $('#list').innerHTML = S.chats.map(c => `<div class="chat${c.stale ? ' is-stale' : ''}" data-slug="${esc(c.slug)}">
@@ -313,13 +318,17 @@ function chatForm(slug) {
       ${F(p + 'st', "Owner's Steam id", ch.owner_steam, { k: k('owner_steam') })}
       ${F(p + 'aud', 'Cloudflare Access AUD', ch.cf_aud, { k: k('cf_aud') })}
       ${F(p + 'em', 'Embeddings service URL', ch.embed_url, { k: k('embed_url'), ph: 'none: search by words only' })}
-      ${F(p + 'ld', 'Left the chat after (s, a return before that writes nothing)', ch.leave_delay, { k: k('leave_delay'), t: 'num', type: 'number' })}
-      ${F(p + 'pq', 'People quiet (s)', ch.people_quiet, { k: k('people_quiet'), t: 'num', type: 'number' })}
+      ${F(p + 'ld', 'Gone after the last page closed (s; back before that: still here)', ch.leave_delay, { k: k('leave_delay'), t: 'num', type: 'number' })}
       ${F(p + 'ih', 'Away hidden after (s)', ch.idle_hide, { k: k('idle_hide'), t: 'num', type: 'number' })}
       ${F(p + 'at', 'Agents in a row before a pause (0: never)', ch.agent_turns ?? 10, { k: k('agent_turns'), t: 'num', type: 'number' })}
-      ${F(p + 'agm', "The chat's own agent: model", (ch.agent || {}).model || '', { k: k('agent.model'), ph: 'none: no agent', hint: 'a headless Claude Code, started as superman when a person comes in, stopped when everybody has left' })}
+      <div><label for="${p}agp">The chat's own agent: program</label><select id="${p}agp" data-k="${esc(k('agent.program'))}" data-t="str">
+        ${AGENT_PROGS.map(([v, w]) => `<option value="${v}"${((ch.agent || {}).program || '') === v ? ' selected' : ''}>${w}</option>`).join('')}</select>
+        <div class="hint">started as superman when a person comes in, stopped when everybody has left; Codex, Cursor and pi run with no sandbox</div></div>
+      ${F(p + 'agm', "The chat's own agent: model", (ch.agent || {}).model || '', { k: k('agent.model'), ph: (ch.agent || {}).program ? "none: the program's own" : 'none: no agent', hint: 'Claude Code: opus, sonnet...; Codex: gpt-...; Cursor: agent --list-models; pi: provider/id' })}
       <div><label for="${p}age">The chat's own agent: effort</label><select id="${p}age" data-k="${esc(k('agent.effort'))}" data-t="str">
         ${['', 'low', 'medium', 'high', 'xhigh', 'max'].map(v => `<option value="${v}"${((ch.agent || {}).effort || '') === v ? ' selected' : ''}>${v || "the model's own"}</option>`).join('')}</select></div>
+      <div><label>The side panel's widgets</label>${FEATS.map(([v, w]) => `<label class="chk"><input type="checkbox" data-k="${esc(k('features_off'))}" data-t="off" data-v="${v}"${(ch.features_off || []).includes(v) ? '' : ' checked'}>${w}</label>`).join('')}
+        <div class="hint">the same boxes as the chat's menu on the rail of its page; a change needs no restart, open pages follow within 10 s</div></div>
       ${F(p + 'py', 'Python', ch.python || '', { k: k('python'), ph: 'the manager\'s own' })}
     </div><div class="hint">conf ${esc(ch.conf)} · data ${esc(ch.data)}</div>`;
 }
@@ -332,9 +341,15 @@ function openChat(slug) {
 }
 // the fields under `root` over the config as it is: the machine's card and a chat's dialog are saved each by itself
 function collect(root) {
-  const c = JSON.parse(JSON.stringify(S.config));
+  const c = JSON.parse(JSON.stringify(S.config)), offs = new Set();
   for (const el of $(root).querySelectorAll('[data-k]')) {
     const path = el.dataset.k.split('.'), t = el.dataset.t; let v;
+    if (t === 'off') {                                   // a box of a list: the boxes of one key not ticked, together
+      let o = c; for (const p of path.slice(0, -1)) o = o[p] = o[p] ?? {};
+      if (!offs.has(el.dataset.k)) { offs.add(el.dataset.k); o[path.at(-1)] = []; }
+      if (!el.checked) o[path.at(-1)].push(el.dataset.v);
+      continue;
+    }
     if (t === 'bool') v = el.checked;
     else if (t === 'int' || t === 'num') { v = Number(el.value); if (!isFinite(v)) throw new Error(`${el.dataset.k}: a number`); if (t === 'int') v = Math.round(v); }
     else if (t === 'lines') v = el.value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean);

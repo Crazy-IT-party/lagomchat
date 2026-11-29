@@ -51,21 +51,27 @@ CONF_FILES = {
     "telegram_token": ("telegram_bot.token", "line"),
     "guests": ("allow.json", "json"),
     "signin": ("signin.json", "secret-json"),          # the sign-in mode and its providers (auth.py); none: the file is not there
-    # the chat's own agent (the owner, #4001): {model, effort, mode, cwd, bin} - a headless Claude Code the server starts when
-    # a person comes in and stops when everybody has left (autoagent.py); no model: none, the file is not there
+    # the chat's own agent (the owner, #4001): {program, model, effort, mode, cwd, bin, remote_control} - a headless Claude Code (or Codex,
+    # Cursor, pi: program, #4150) the server starts when
+    # a person comes in and stops when everybody has left (autoagent.py); neither a model nor a program: none
     "agent": ("agent.json", "secret-json"),
+    # the side panel's widgets turned off for this chat (the owner, #4098): surveys / events / parcels, one a line; none: all on
+    "features_off": ("features_off", "lines"),
 }
+# the files the server reads again by itself when they change: a change of them needs no restart of the chat
+LIVE_FILES = {"features_off"}
+FEATURES = ("surveys", "events", "parcels")         # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
 # a chat's settings given to its server in the environment
 ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_delay": "LAGOMCHAT_LEAVE_DELAY",
-       "people_quiet": "LAGOMCHAT_PEOPLE_QUIET", "idle_hide": "LAGOMCHAT_IDLE_HIDE",
+       "idle_hide": "LAGOMCHAT_IDLE_HIDE",
        "agent_turns": "LAGOMCHAT_AGENT_TURNS"}
 CHAT_DEFAULTS = {"title": "", "host": "", "port": 0, "main": False, "auth": False, "owner_email": "", "reserved_names": [],
                  "score_rival": "", "owner_steam": "", "giphy_token": "", "telegram_token": "",
                  "guests": {"google_domains": [], "google_emails": [], "discord_ids": []},
-                 "signin": {}, "agent": {},
+                 "signin": {}, "agent": {}, "features_off": [],
                  "via": "",                              # how the chat is reached: '' (by its address: this machine, or Cloudflare) / ngrok / caddy
                  "ngrok_oauth": "",                      # an ngrok chat whose sign-in is ngrok's: the provider there (none: google)
-                 "cf_aud": "", "embed_url": "", "leave_delay": 1800, "people_quiet": 30, "idle_hide": 1800,
+                 "cf_aud": "", "embed_url": "", "leave_delay": 1800, "idle_hide": 1800,
                  "agent_turns": 10}
 DEFAULTS = {"owner_email": "", "domain": "", "domains": [], "moved_from": [], "plugins": [],
             "cloudflare": {"token": "", "account": "", "tunnel": "", "idp": "", "team": "", "zones": {}},
@@ -105,8 +111,14 @@ def normal(c: dict) -> dict:
         out[k] = {**DEFAULTS[k], **(c.get(k) or {})}
     out["chats"] = {s: {**json.loads(json.dumps(CHAT_DEFAULTS)), **v} for s, v in (c.get("chats") or {}).items()}
     for ch in out["chats"].values():
+        ch.pop("people_quiet", None)                       # gone with the people's joined / left lines (#4107): the server reads it no more
+        rc = ch["agent"].get("remote_control") if isinstance(ch.get("agent"), dict) else None
         for k in ("signin", "agent"):
             ch[k] = pruned(ch.get(k)) if isinstance(ch.get(k), dict) else {}
+        if rc is False and ch["agent"]:                   # pruned() drops a False, and this one means "not open to Remote Control" (#4132)
+            ch["agent"]["remote_control"] = False
+        off = ch.get("features_off") if isinstance(ch.get("features_off"), list) else []
+        ch["features_off"] = [x for x in FEATURES if x in off]
     return out
 
 
@@ -275,7 +287,8 @@ def apply(c: dict) -> list[str]:
             elif kind == "json":
                 ch_changed |= _write(conf / f, json.dumps(v or {}, ensure_ascii=False, indent=1) + "\n")
             elif kind == "lines":
-                ch_changed |= _write(conf / f, "".join(f"{x}\n" for x in v or [])) if v else _rm(conf / f)
+                w = _write(conf / f, "".join(f"{x}\n" for x in v or [])) if v else _rm(conf / f)
+                ch_changed |= w and key not in LIVE_FILES
             else:
                 ch_changed |= _write(conf / f, f"{v}\n", 0o600 if f.endswith(".token") else None) if v else _rm(conf / f)
         if ch.get("auth"):

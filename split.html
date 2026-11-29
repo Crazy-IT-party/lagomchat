@@ -2,13 +2,14 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>LagomChat</title>
 <style>
   /* the window split into several chats (the owner, #3776): every pane a chat's own page in a frame, the layout in the address.
      The panes never move in the page (a frame moved is a frame loaded again): each is placed where the layout puts it */
   :root { --bg: #14161b; --panel: #1c1f26; --line: #2c313a; --text: #e6e6e6; --muted: #8b919c; --accent: #e0a458; }
   :root.light { --bg: #f4f2ee; --panel: #fbfaf7; --line: #dcd8d0; --text: #1d1d1f; --muted: #6b6f78; --accent: #a9692b; }
+  html { touch-action: pan-x pan-y; }   /* no pinch-to-zoom (the owner, #4215) */
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.3 "Fira Sans", system-ui, sans-serif; overflow: hidden; }
   #panes { position: fixed; inset: 0; }
   .pane { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--line); }
@@ -36,6 +37,7 @@
 <body>
 <div id="panes"></div>
 <script>
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });   // no pinch-to-zoom in Safari (the owner, #4215)
 'use strict';
 // the layout: a pane {u: its chat's address} or a split {d: 'v' (side by side) | 'h' (one above the other), f: the first's share,
 // a, b}. It is the address' hash, so a reload or a bookmark brings the same back

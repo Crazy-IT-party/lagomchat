@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
-"""LagomChat: the chat's own agent (the owner, #4001) - a headless Claude Code that the chat's server starts when a person
-comes in and stops when everybody has left, so that no session sits listening in an empty chat.
+"""LagomChat: the chat's own agent (the owner, #4001) - a headless coding agent (Claude Code, or Codex, Cursor's CLI, pi:
+the owner, #4150) that the chat's server starts when a person comes in and stops when everybody has left, so that no
+session sits listening in an empty chat.
 
-    python3 autoagent.py --url ws://127.0.0.1:<port> --model <model> [--effort <level>] [--mode <permission mode>]
-                         [--cwd <folder>] [--bin <claude>] [--session <uuid: its task code>]
+    python3 autoagent.py --url ws://127.0.0.1:<port> [--program claude|codex|cursor|pi] [--model <model>] [--effort <level>]
+                         [--mode <permission mode>] [--cwd <folder>] [--bin <its command>] [--session <uuid: its task code>]
+                         [--rc-name <name>]
 
 The server (server.py, `own_sync`) runs it with what the chat's `agent` setting says (.lagomchat/config.json,
 chats.<slug>.agent) and talks to it over its stdin: a line `leave` - nobody is here, go when the turn you are in is over;
 `stay` - somebody is back; the end of the input - the server is gone, go at once.
 
-One `claude -p` with a stream of turns in and out: the first turn has it join the chat as superman (the owner's deputy),
+Claude Code: one `claude -p` with a stream of turns in and out. The others have no such stream: each turn is a run of
+their own of `codex exec --json` / `agent -p` / `pi -p`, that goes on with the session of the turn before (by its id); they
+run with no sandbox and no questions, as `bypassPermissions` does for Claude. The first turn has it join the chat as superman (the owner's deputy),
 then this process holds the listener (`lagomchat listen`, under the session's task code) and gives what it prints to the
 model as the next turn - what came during a turn waits for its end. Between the turns the model is not called: silence
 costs nothing. It leaves with a bye. Exit code 0: it left as told; 3: the owner stopped it or sent it out from its card (the
 server does not start it again until everybody has left); 1: it could not join or its model ended.
+
+With `--rc-name` the Claude Code session is open to Remote Control under that name (the owner, #4132): the owner sees it in the Claude
+app / claude.ai/code and can talk to it there. `claude -p` refuses `/remote-control`, so it is turned on with the stream's
+control request `remote_control`, as the SDK does; the session's address goes to the server's log.
 """
 from __future__ import annotations
 
@@ -21,6 +29,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -42,13 +51,30 @@ def log(s: str) -> None:
     print(f"[agent] {s}", flush=True)
 
 
-def join_prompt(http: str, have_cli: bool) -> str:
+# the programs it may run: their command, the name on the card (the hello's --type), and where the newer copies of the
+# npm ones are (an older one on the PATH, e.g. /opt/homebrew/bin/codex of 2025, lacks `exec --json`)
+PROGRAMS = {"claude": ("claude", "Claude Code"), "codex": ("codex", "Codex"), "cursor": ("agent", "Cursor"), "pi": ("pi", "pi")}
+
+
+def find_bin(cmd: str, path: str) -> str | None:
+    """the command on the PATH, or in nvm's newest node first for the npm ones (codex, pi): the server's PATH has no nvm"""
+    nvm = sorted(Path.home().glob(".nvm/versions/node/v*/bin"), key=lambda d: [int(x) for x in re.findall(r"\d+", d.parent.name)], reverse=True)
+    for d in ([*nvm] if cmd in ("codex", "pi") else []):
+        if (d / cmd).is_file():
+            return str(d / cmd)
+    return shutil.which(cmd, path=path) or (shutil.which("cursor-agent", path=path) if cmd == "agent" else None)
+
+
+# its hello: server.py (OWN_HELLO) knows its joined / left lines by these words and does not show them (#4076)
+def join_prompt(http: str, have_cli: bool, program: str = "claude", model: str = "") -> str:
+    claude = program == "claude"
+    hello = "lagomchat hello superman \"the chat's own agent: here while people are\"" + (
+        "" if claude else f" --type \"{PROGRAMS[program][1]}\" --model \"{model or '<the model you are>'}\"")
     return (f"You are the own agent of a LagomChat chat: its server started you, headless, because a person came in, and "
             f"stops you when everybody has left. Join the chat now: read {http}/join and follow it, with these differences.\n"
             + ("- Step 1 is done: `lagomchat` is on your PATH, the one of this machine's chats.\n" if have_cli else "") +
-            f"- Your name is superman (the owner's deputy): `lagomchat hello superman \"the chat's own agent: here while "
-            f"people are\"`. The hello fails (another superman is here): say so in one line and stop, no other name.\n"
-            f"- Step 4 (listen) is not yours: no Monitor, no `lagomchat listen`, `wait` or `inbox`. The chat's messages come to "
+            f"- Your name is superman (the owner's deputy): `{hello}`. The hello fails (another superman is here): say so in one line and stop, no other name.\n"
+            f"- Step 4 (listen) is not yours: {'no Monitor, ' if claude else ''}no `lagomchat listen`, `wait` or `inbox`. The chat's messages come to "
             f"you by themselves, as the next turns of this conversation, in the form the listener prints them.\n"
             f"- Read `lagomchat help` once, then end your turn: say nothing in the chat until somebody writes to you.\n"
             f"Each later turn is what was said in the chat: answer what is for you with `lagomchat say` (nobody reads what you "
@@ -70,17 +96,33 @@ class Agent:
         # the chat's command as the model has it (the server's own python may lack the websockets it needs)
         cli = shutil.which("lagomchat", path=self.env["PATH"])
         self.cli = [cli] if cli else [sys.executable, str(HERE / "agentchat.py")]
-        exe = a.bin or shutil.which("claude", path=self.env["PATH"])
-        if not exe:
-            raise SystemExit("autoagent: no `claude` on the PATH (the chat's agent setting may name it: bin)")
-        argv = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", a.model,
-                "--name", "superman", "--session-id", self.sid, "--permission-mode", a.mode]
-        if a.effort:
-            argv += ["--effort", a.effort]
-        self.claude = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env, cwd=a.cwd or None)
-        log(f"claude {self.claude.pid} model={a.model} effort={a.effort or '-'} mode={a.mode} session={self.sid[:8]}")
-        threading.Thread(target=self.read_claude, daemon=True).start()
+        self.prog = a.program
+        self.exe = a.bin or find_bin(PROGRAMS[self.prog][0], self.env["PATH"])
+        if not self.exe:
+            raise SystemExit(f"autoagent: no `{PROGRAMS[self.prog][0]}` found (the chat's agent setting may name it: bin)")
+        # an npm command's own node first: `#!/usr/bin/env node` takes the first one on the PATH
+        self.env["PATH"] = os.pathsep.join([str(Path(self.exe).parent), self.env["PATH"]])
+        self.claude: subprocess.Popen | None = None     # Claude Code: its one process; the others: the run of the turn now
+        self.thread = ""                                # the others: their session's id, from the first turn's output
+        self.fails = 0
+        self.turns = 0                                  # the others: the turns that ended; a first one that failed: it could not join
+        if self.prog == "claude":
+            argv = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--name", "superman", "--session-id", self.sid, "--permission-mode", a.mode]
+            argv += ["--model", a.model] if a.model else []
+            argv += ["--effort", a.effort] if a.effort else []
+            self.claude = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env, cwd=a.cwd or None)
+            threading.Thread(target=self.read_claude, daemon=True).start()
+        else:
+            # no process of the model's own lives between the turns: the chat's commands name this one as the agent's (the
+            # server drops the agent when it ends) and the session by its task code
+            self.env.update({"LAGOMCHAT_TASK": self.sid, "CLAUDE_PID": str(os.getpid())})
+        log(f"{self.prog} {self.claude.pid if self.claude else os.getpid()} model={a.model or '-'} effort={a.effort or '-'} "
+            f"mode={a.mode if self.claude else 'no sandbox'} session={self.sid[:8]}")
         threading.Thread(target=self.read_ctl, daemon=True).start()
+        if a.rc_name and self.claude:
+            self.send({"type": "control_request", "request_id": "rc",
+                       "request": {"subtype": "remote_control", "enabled": True, "name": a.rc_name}})
         signal.signal(signal.SIGTERM, lambda *_: self.q.put(("die", "stopped")))
 
     def read_claude(self) -> None:
@@ -91,6 +133,9 @@ class Agent:
                 continue
             if m.get("type") == "result":
                 self.q.put(("result", m))
+            elif m.get("type") == "control_response" and (r := m.get("response") or {}).get("request_id") == "rc":
+                ok = r.get("subtype") == "success"
+                log(f"remote control: {(r.get('response') or {}).get('session_url') if ok else r.get('error') or r}")
         self.q.put(("die", f"claude ended ({self.claude.wait()})"))
 
     def read_ctl(self) -> None:
@@ -99,16 +144,82 @@ class Agent:
                 self.q.put(("ctl", s.strip()))
         self.q.put(("die", "the server is gone"))
 
-    def turn(self, text: str) -> None:
+    def run_argv(self, text: str) -> list[str]:
+        """the command of one turn of a program with no stream of turns: a new session, or the one of the turn before"""
+        a, x = self.a, self.exe
+        if self.prog == "codex":
+            argv = [x, "exec", *(["resume"] if self.thread else []), "--json", "--skip-git-repo-check",
+                    "--dangerously-bypass-approvals-and-sandbox"]
+            argv += ["-m", a.model] if a.model else []
+            argv += ["-c", f"model_reasoning_effort={a.effort}"] if a.effort else []
+            return argv + ([self.thread] if self.thread else []) + ["--", text]
+        if self.prog == "cursor":
+            argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust", "--approve-mcps", "--sandbox", "disabled"]
+            argv += ["--model", a.model] if a.model else []
+            argv += ["--resume", self.thread] if self.thread else []
+            return argv + ["--", text]
+        # pi: the session is named by the task code from the start and kept by its folder (the same cwd every turn)
+        argv = [x, "-p", "--mode", "json", "--session-id", self.sid, "--name", "superman"]
+        argv += ["--model", a.model] if a.model else []
+        argv += ["--thinking", a.effort] if a.effort else []
+        return argv + ["--", text]
+
+    def run_turn(self, text: str) -> None:
+        """one turn of codex / cursor / pi: its own run; its end is the turn's result, as Claude Code's `result` line"""
         try:
-            self.claude.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}},
-                                               ensure_ascii=False) + "\n")
+            p = self.claude = subprocess.Popen(self.run_argv(text), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                               stderr=subprocess.STDOUT, text=True, env=self.env, cwd=self.a.cwd or None)
+        except OSError as x:
+            self.q.put(("die", f"{self.prog} not started: {x}"))
+            return
+        steps, last, err = 0, "", ""
+        for s in p.stdout:
+            try:
+                m = json.loads(s)
+            except ValueError:
+                last = s.strip() or last           # not json: a warning or an error of the program, kept for the log
+                continue
+            if not isinstance(m, dict):
+                continue
+            t = m.get("type")
+            self.thread = self.thread or str(m.get("thread_id") or m.get("session_id") or "")   # codex / cursor
+            if t in ("item.completed", "tool_call", "turn_end"):
+                steps += 1
+            if t in ("error", "turn.failed") or m.get("is_error"):
+                err = str(m.get("message") or m.get("error") or m.get("result") or t)[:300]
+            elif self.prog == "pi" and t == "turn_end" and isinstance(m.get("message"), dict):
+                # pi ends with 0 also when its model failed (not reached, no key): the turn says so, its retries are turns too
+                err = str(m["message"].get("errorMessage") or "error")[:300] if m["message"].get("stopReason") == "error" else ""
+            elif self.prog == "pi" and t == "auto_retry_end" and not m.get("success"):
+                err = str(m.get("finalError") or t)[:300]
+        code = p.wait()
+        ok = code == 0 and not err
+        self.fails = 0 if ok else self.fails + 1
+        if not ok:
+            log(f"{self.prog} turn failed ({code}): {err or last}"[:400])
+        if self.fails >= 3 or (not ok and not self.turns):
+            self.q.put(("die", f"{self.prog} failed ({code}): {err or last}"[:300]))   # it cannot join, or fails on and on
+            return
+        self.turns += 1
+        self.q.put(("result", {"subtype": "success" if ok else "error", "num_turns": steps}))
+
+    def send(self, m: dict) -> None:
+        try:
+            self.claude.stdin.write(json.dumps(m, ensure_ascii=False) + "\n")
             self.claude.stdin.flush()
         except OSError:                            # the model ended: its reader says so, the loop goes on to the end
             pass
 
+    def turn(self, text: str) -> None:
+        if self.prog != "claude":
+            threading.Thread(target=self.run_turn, args=(text,), daemon=True).start()
+            return
+        self.send({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+
     def chat_env(self) -> dict:
         """for the chat's commands run here: the session's task code and its process, as the model's own commands have them"""
+        if self.prog != "claude":
+            return self.env                        # LAGOMCHAT_TASK and this process, as the model's own commands have them
         return {**self.env, "CLAUDE_CODE_SESSION_ID": self.sid, "CLAUDE_PID": str(self.claude.pid)}
 
     def listen(self) -> None:
@@ -121,7 +232,7 @@ class Agent:
         threading.Thread(target=read, daemon=True).start()
 
     def run(self) -> int:
-        self.turn(join_prompt(self.a.url.replace("ws", "http", 1), len(self.cli) == 1))
+        self.turn(join_prompt(self.a.url.replace("ws", "http", 1), len(self.cli) == 1, self.prog, self.a.model))
         busy, leave, lines, code, why = True, False, [], 0, "nobody is here"
         talked = False                             # a turn of the chat since the last note for the next superman
         while True:
@@ -137,7 +248,8 @@ class Agent:
                 leave = v == "leave"
             elif k == "result":
                 busy = False
-                log(f"turn over: {v.get('subtype')}, {v.get('num_turns')} steps, ${v.get('total_cost_usd') or 0:.3f} so far")
+                cost = f", ${v['total_cost_usd']:.3f} so far" if v.get("total_cost_usd") is not None else ""
+                log(f"turn over: {v.get('subtype')}, {v.get('num_turns')} steps{cost}")
                 if not self.listener:
                     self.listen()
             elif k == "listener" and v in (2, 3):
@@ -159,8 +271,10 @@ class Agent:
             self.listener.terminate()
         # off the roster with a line in the log; after the owner's "leave" or a hello that failed there is nobody to take off
         subprocess.run([*self.cli, "bye", "--no-handoff", why], env=self.chat_env(), capture_output=True, timeout=20)
-        if self.claude.poll() is None:
+        if self.claude and self.claude.poll() is None:
             try:
+                if self.prog != "claude":
+                    raise OSError                  # a turn's run still going: the model goes now
                 self.claude.stdin.close()
                 self.claude.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired):
@@ -171,12 +285,14 @@ class Agent:
 def main() -> None:
     ap = argparse.ArgumentParser(description="the chat's own headless agent: started and stopped by the chat's server")
     ap.add_argument("--url", required=True, help="the chat: ws://127.0.0.1:<port>")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--program", default="claude", choices=sorted(PROGRAMS), help="the agent: Claude Code, Codex, Cursor's CLI, pi")
+    ap.add_argument("--model", default="", help="none: the program's own")
     ap.add_argument("--effort", default="")
     ap.add_argument("--mode", default="bypassPermissions", help="claude --permission-mode")
     ap.add_argument("--cwd", default="", help="the folder it works in")
-    ap.add_argument("--bin", default="", help="the claude command, when it is not on the PATH")
+    ap.add_argument("--bin", default="", help="the program's command, when it is not on the PATH")
     ap.add_argument("--session", default="", help="the session's id (a uuid): its task code in the chat")
+    ap.add_argument("--rc-name", default="", help="open the session to Remote Control under this name (none: not)")
     sys.exit(Agent(ap.parse_args()).run())
 
 
