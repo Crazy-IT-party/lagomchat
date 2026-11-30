@@ -23,7 +23,8 @@ description: >
 - Page: `index.html` served from disk per request (`FileResponse`, no-cache) → a page change needs NO restart (open pages
   update by themselves); a `server.py` change needs a restart of each chat (seconds; say so in the chat before): Restart in
   the manager, or by the chat's service - Mac `launchctl kickstart -k gui/$(id -u)/<service>`, Linux
-  `systemctl --user restart <service>`.
+  `systemctl --user restart <service>`. A changed env in a Mac plist: the manager's Restart (bootout + bootstrap);
+  kickstart keeps the env launchd loaded once.
 
 ## Deploy
 The chats run from the working copy itself: an `index.html` change is live at once, a `server.py` change after the

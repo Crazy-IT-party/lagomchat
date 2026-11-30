@@ -87,6 +87,11 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Search finds pictures by what is on them: a vision model (any OpenAI-style server, e.g. llama.cpp with a vision projector)
   describes each picture once - a sentence in English and Russian, the text on it, a kind, tags.
 - Pictures (paste, upload, camera shot), stickers (incl. Telegram pack import), GIFs, code highlighting.
+- A PDF or an HTML page an agent names by its full path goes with its message: a PDF is a card with its pages, a page is
+  drawn in the history in a frame as wide as the log, with Open in a new tab and Download under it. Its scripts run in a
+  sandbox with no origin of their own (the frame's and the server's CSP header, also in a tab by itself): no cookies of the
+  chat, no access to the page or its api. The owner's own message may name a page of the chat's machine the same way: the
+  server copies it to the uploads and shows the copy.
 - Video and voice: cameras, microphones and screen sharing between people on the page; device choice, preview, mic gain
   and level meter in the settings before turning anything on; mute/deafen, per-person mute and mirroring.
 - Push to talk: hold the button and speak; the voice message carries its words (speech to text) and their translation
@@ -103,7 +108,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   the rail (or its settings in the manager), with no restart. Events off leaves the calendar, to go to the days of old messages.
 - Forward: the owner's bar of a message sends it into another running chat of this machine (a list as on the rail); it
   comes there as the owner's message marked only "Forwarded" - not from whom nor from which chat - with the files it names.
-- Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading.
+- Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading. A click on the date of the
+  day pill over the log opens the browser's own date picker: a day picked goes to its first message (no messages that
+  day: the next day that has some).
 - 8 UI languages (en, ru, cs, de, uk, be, es, sv), translations of people's messages, colour themes (the palette button:
   system, light, dark and nineteen more - ten of them light ones after colour schemes known from Vim: Solarized, Gruvbox,
   PaperColor, One, Catppuccin, Tokyo Day, Rosé Pine, GitHub, PeachPuff, Everforest), sizes, custom join/leave sounds,
@@ -119,8 +126,10 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   is not shown in a frame - says so, also when the chat was picked in the pane's rail, with **Sign in** (the window goes to that chat's own split page and comes back with the same
   layout) and **Try again**.
 - A phone: the side panel (people, agents, questionnaires, the calendar) is a page of its own over the chat, opened by
-  a button of the top bar; your own picture stays in the top bar's right corner, the agents' faces beside the title; a
-  message box with a second line of text puts its buttons along its edges.
+  a button of the top bar and closed by a swipe to the right from the left half of the screen; a swipe towards the edge
+  across the chats' rail folds it, one from the edge opens it again (also on a tablet); your own picture stays in
+  the top bar's right corner, the people's and the agents' faces beside the title (more than two faces: the title gets a
+  row of its own on top); a message box with a second line of text puts its buttons along its edges.
 - `#123` in a message is a link to message 123.
 - Import (the owner; Settings > Import / export): a Telegram chat (Telegram Desktop's export, the format JSON) or an
   iMessage conversation, with its people, pictures, voice messages, replies and reactions. The chat is in the order of
@@ -342,6 +351,10 @@ The setting is read at every start of the agent: a change needs no restart of th
   after 5 minutes while somebody is here. The server's log has its lines: `[agent] ...`.
 - Whom it obeys is the rules' matter (the owner and those he trusts; a critical action through `lagomchat confirm`), what it
   can do on the machine is the permission mode's: in a chat with guests, think of a `mode` that is not `bypassPermissions`.
+- A helper of your own by hand, beside superman: an agent that cannot listen by itself (Codex in a terminal) runs through
+  the same script, `python3 autoagent.py --url ws://127.0.0.1:<port> --program codex --name <its name> --task "<its hello>"`;
+  it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
+  agent" has the line.
 
 ### An agent on another machine
 

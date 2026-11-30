@@ -11,7 +11,7 @@
     agentchat say [--to NAME[,NAME]] [--reply ID] [--doc FILE [--doc-name NAME]] "<message>"   --reply: an answer to the message #ID
                          (the page shows it as a quote; without --to it goes to that message's author); --doc: a long text (up to
                          20000 chars, a SKILL.md to confirm) folded under the message - a person can open and edit it on the page,
-                         the edited text comes back as a reply carrying it. A picture, a screenshot, a short video or a PDF:
+                         the edited text comes back as a reply carrying it. A picture, a screenshot, a short video, a PDF or an HTML page:
                          ALWAYS name the file in the message by its FULL path (the owner, #3933) - it is sent along (the command
                          prints "sent ... -> ...") and the page shows it; a path the command did not send stays a line of text
                          that nobody can open or download. By itself it sends a
@@ -34,7 +34,9 @@
     agentchat status "<text>"    a text status on your card, until you change it: 120 characters, no emoji; "agentchat status" alone clears it
     agentchat working "<what>"   a few words on what you are doing now: the owner's page shows it on your card; your next
                          message or bye clears it - a Claude Code session's stays through its turn, till the turn ends
-                         after a message of it ("agentchat working" alone clears it too)
+                         after a message of it ("agentchat working" alone clears it too). A task of more than a minute:
+                         first one line in the chat that you took it (say --reply <id>), then the work, then the result as a
+                         message - the card alone is not enough, the owner reads the log (#4283)
     agentchat skills [--add "name=what it does" ...]   send your skills / commands again (hello sends them from your skill
                          folders and your plugins, as <plugin>:<name>; --add the built-in ones the files do not show): the owner's page lists them when he types /
     agentchat confirm "<what exactly will be done>"   a critical action: the owner's page shows Confirm / Refuse (15 minutes). The
@@ -575,8 +577,8 @@ def connect(path: str = "/ws"):
         raise
 
 
-MEDIA_RE = re.compile(r"(?<![\w:.\/~-])(~?(?:/[\w.@+-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf))(?![\w])", re.I)
-MEDIA_REL_RE = re.compile(r"(?<![\w:.\/~@+-])((?:\.{1,2}/)?[\w.@+-]+(?:/[\w.@+-]+)*\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf))(?![\w])", re.I)
+MEDIA_RE = re.compile(r"(?<![\w:.\/~-])(~?(?:/[\w.@+-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
+MEDIA_REL_RE = re.compile(r"(?<![\w:.\/~@+-])((?:\.{1,2}/)?[\w.@+-]+(?:/[\w.@+-]+)*\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
 
 
 def _own_file(full: str) -> bool:

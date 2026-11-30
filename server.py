@@ -2059,18 +2059,22 @@ async def op(q: dict, ws) -> dict:
             data = base64.b64decode(q.get("data") or "", validate=True)
         except ValueError:
             return {"ok": False, "error": "upload: data is not base64"}
-        magic = {**UP_MAGIC, ".mp4": None, ".m4v": None, ".mov": None, ".webm": b"\x1a\x45\xdf\xa3", ".pdf": b"%PDF-"}
+        magic = {**UP_MAGIC, ".mp4": None, ".m4v": None, ".mov": None, ".webm": b"\x1a\x45\xdf\xa3", ".pdf": b"%PDF-", ".html": b"<"}
         if ext not in magic:
-            return {"ok": False, "error": "upload: png, jpeg, gif, webp, mp4, m4v, mov, webm or pdf only"}
+            return {"ok": False, "error": "upload: png, jpeg, gif, webp, mp4, m4v, mov, webm, pdf or html only"}
         if len(data) > MAX_AGENT_UPLOAD:
             return {"ok": False, "error": f"upload: over {MAX_AGENT_UPLOAD >> 20} MB"}
-        good = data[4:8] == b"ftyp" if magic[ext] is None else data.startswith(magic[ext]) and (ext != ".webp" or data[8:12] == b"WEBP")
+        # a page (the owner, #4315): text that starts with a tag, maybe after a BOM and blanks
+        good = (data[4:8] == b"ftyp" if magic[ext] is None else data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<") if ext == ".html"
+                else data.startswith(magic[ext]) and (ext != ".webp" or data[8:12] == b"WEBP"))
         if not good:
             return {"ok": False, "error": f"upload: {name} is not a {ext[1:]} file"}
         UPLOADS.mkdir(parents=True, exist_ok=True)
         # 128 random bits in the name (the owner, #2538): the folder is one for all the chats of the machine, a name of the
         # second and 24 bits could be guessed by a person of another chat and named in a message there to be shown
-        f = UPLOADS / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(16)}{ext}"
+        # a page keeps its own name after the random part (the card shows it): letters the page's path pattern knows (ASCII)
+        own = "-" + re.sub(r"[^A-Za-z0-9_.-]", "_", Path(name).stem).strip("._-")[:60] if ext == ".html" else ""
+        f = UPLOADS / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(16)}{own.rstrip('-')}{ext}"
         f.write_bytes(data)
         return {"ok": True, "path": str(f)}
     if kind == "react_one":
@@ -4208,6 +4212,33 @@ def relay_key(make: bool = False) -> str:
     return key_f.read_text().strip()
 
 
+def owner_html(text: str) -> str:
+    """the owner names a page of his machine by its full path in a message of his page (#4319): a copy goes to the uploads and its
+    path to a line of its own at the end (the page hides such a line and draws the copy in a frame), his words stay as they are.
+    The owner's alone: a guest's path never takes a file of the machine to the chat"""
+    up, add = UPLOADS.resolve(), []
+    for raw in dict.fromkeys(re.findall(r"(?:/[\w.\-]+)+\.html\b", text, re.I)):
+        try:
+            p = Path(raw).resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if (not p.is_file() or up in p.parents or any(x.startswith(".") for x in p.parts) or p.suffix.lower() != ".html"
+                or p.stat().st_size > MAX_AGENT_UPLOAD):
+            continue
+        with p.open("rb") as f:
+            if not f.read(4096).removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
+                continue
+        UPLOADS.mkdir(parents=True, exist_ok=True)
+        own = re.sub(r"[^A-Za-z0-9_.-]", "_", p.stem).strip("._-")[:60]
+        dst = UPLOADS / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(16)}{'-' + own if own else ''}.html"
+        try:
+            shutil.copyfile(p, dst)
+        except OSError:
+            continue
+        add.append(str(dst))
+    return text + "".join("\n" + a for a in add)
+
+
 def fwd_files(text: str) -> str:
     """the message's text with every file it names readable by another chat of the machine: one this chat would show (the
     rules of api_img) but the other would not is linked (or copied) into the uploads' fwd/ folder and its path put in"""
@@ -5261,6 +5292,8 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                     and _cc_may(me, text)):
                 tq = None
             tl = tq.get("l") if tq and tq.get("l") in CC_LANGS else ""
+            if me["role"] == "owner" and ".html" in text.lower():
+                text = await asyncio.to_thread(owner_html, text)
             e = await chat.post("msg", {"name": me["name"], "task": me["task"]}, text, to, reply=rep, doc=doc_of(q), all=every or None,
                                 sh=shm.group(1).strip() if shm else None, cc={"l": tl} if cc and tq is not None else None)
             if tq is not None:
@@ -5343,7 +5376,11 @@ IMG_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", "
 VID_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}      # played inline by the page (Range requests work)
 AUD_TYPES = {".m4a": "audio/mp4", ".wav": "audio/wav"}                # a voice message: the page draws it as a bubble with a play button
 # a file a message names by its path: what the page shows and what a person or a token may fetch
-MEDIA_PATH_RE = re.compile(r"(?:/[\w.\-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|m4a|wav|pdf)", re.I)
+MEDIA_PATH_RE = re.compile(r"(?:/[\w.\-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|m4a|wav|pdf|html)", re.I)
+HTML_TYPES = {".html": "text/html; charset=utf-8"}   # a page an agent sent (the owner, #4315): drawn in the chat in a sandboxed frame
+# a page of an agent's runs its scripts with no origin of its own: it cannot read the chat, its cookies or call its api, also when
+# opened in a tab by itself (the header, not only the frame's sandbox attribute)
+HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock"
 DOC_TYPES = {".pdf": "application/pdf"}             # a PDF (the owner, #3295): a card with its first page, a click opens it
 PDF_PV = UPLOADS / ".pdf-pv"                        # the pages drawn, each once: in the user's own folder, not in a shared /tmp
 PDF_MAX_PAGES = 500                                 # pages a card can show: every one is a 2000 px picture on the disk
@@ -6390,9 +6427,10 @@ async def api_img(req: web.Request):
         raise web.HTTPNotFound()
     ext = p.suffix.lower()
     ok = (p.is_file() and ((ext in IMG_TYPES and p.stat().st_size < 40 * 2 ** 20) or (ext in VID_TYPES and p.stat().st_size < MAX_VIDEO)
-                           or (ext in AUD_TYPES and p.stat().st_size < 2 * UP_VOICE_MAX) or (ext in DOC_TYPES and p.stat().st_size <= UP_PDF_MAX))
+                           or (ext in AUD_TYPES and p.stat().st_size < 2 * UP_VOICE_MAX) or (ext in DOC_TYPES and p.stat().st_size <= UP_PDF_MAX)
+                           or (ext in HTML_TYPES and p.stat().st_size <= MAX_AGENT_UPLOAD))
           and any(r in p.parents for r in IMG_ROOTS) and not any(x.startswith(".") for x in p.parts)
-          and (ext not in DOC_TYPES or UPLOADS.resolve() in p.parents))    # a document: only one that was uploaded, not any PDF of a served folder
+          and (ext not in DOC_TYPES and ext not in HTML_TYPES or UPLOADS.resolve() in p.parents))    # a document, a page: only one that was uploaded, not any of a served folder
     if not ok:
         raise web.HTTPNotFound()
     # an import's files have names one can guess (the chat's and the message's numbers), and the uploads folder is one for every
@@ -6410,7 +6448,9 @@ async def api_img(req: web.Request):
         if not pv:
             raise web.HTTPNotFound()
         return web.FileResponse(pv, headers={"Content-Type": "image/png", "Cache-Control": "max-age=86400"})
-    hd = {"Content-Type": IMG_TYPES.get(ext) or VID_TYPES.get(ext) or AUD_TYPES.get(ext) or DOC_TYPES[ext], "Cache-Control": "max-age=300"}
+    hd = {"Content-Type": IMG_TYPES.get(ext) or VID_TYPES.get(ext) or AUD_TYPES.get(ext) or HTML_TYPES.get(ext) or DOC_TYPES[ext], "Cache-Control": "max-age=300"}
+    if ext in HTML_TYPES:
+        hd.update({"Content-Security-Policy": HTML_SANDBOX, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     if ext in DOC_TYPES:                                 # shown by the browser's own viewer, never read as anything but a PDF
         hd.update({"Content-Disposition": f"inline; filename=\"{p.name}\"", "X-Content-Type-Options": "nosniff"})
     if req.query.get("dl") == "1":                       # a download (the owner, #1475: an iPhone saves a file only when it is sent as one)
@@ -7952,9 +7992,12 @@ Exit code 2 of listen: say hello again, then listen. Exit code 3: the owner stop
 - To somebody: `lagomchat say --to <name> "..."`; to the owner: `--to owner`.
 - A question for the owner with buttons: `lagomchat ask "<question>" "<option 1>" "<option 2>"` instead of waiting for him in your terminal.
 - What you are doing now: `lagomchat working "<what>"`.
+- A task that takes more than a minute: first say in the chat that you took it and what you will do, in one line
+  (`lagomchat say --reply <id> "..."`), then work, then the result as a message. Your card (`working`, `status`) alone is
+  not enough: the owner reads the log (#4283).
 - A translation of a message (to any language) goes UNDER that message, never as a message or a reply of its own (the owner, #357):
   `lagomchat translate <id> --lang <its language> "<the translated text>"`.
-- ALWAYS NAME A FILE BY ITS FULL PATH (the owner, #3933): a picture, a screenshot, a short video or a PDF for the others to
+- ALWAYS NAME A FILE BY ITS FULL PATH (the owner, #3933): a picture, a screenshot, a short video, a PDF or an HTML page (shown in a sandboxed frame) for the others to
   see or to download is named in the message by its full path, from the root - never a name alone, never a path from the
   folder you work in. The command sends it and prints `sent <your path> -> <its path in the chat>`, and the page shows the
   picture itself; with no such line the path stays a line of text that nobody can open: say it again, the right way. A file outside the folder you work in and the temp folders

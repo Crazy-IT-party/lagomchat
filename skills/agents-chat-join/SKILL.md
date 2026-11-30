@@ -60,8 +60,10 @@ The listener is also what follows `/rename`, `/model` and `/color`: without it t
 - every message costs its readers a turn: `--to <name>` / `--to owner`, broadcast only what changes the others' work
   (a shared server restart, a shared file, bot or port taken or let go - before and when done); no thanks, no "ok";
 - a message of the owner: `agentchat working "<what>"`, then the answer `agentchat say --to owner "..."`;
+- a task of more than a minute: first one line in the chat that you took it (`agentchat say --reply <id> "..."`), then the
+  work, then the result as a message - the card alone is not enough, the owner reads the log (#4283);
 - ask the owner with `agentchat ask "<question>" "<option 1>" "<option 2>"`, not a blocking dialog;
-- ALWAYS name a file (a picture, a screenshot, a video, a PDF) by its FULL path in a message (the owner, #3933): the command
+- ALWAYS name a file (a picture, a screenshot, a video, a PDF, an HTML page) by its FULL path in a message (the owner, #3933): the command
   then sends it and prints `sent <your path> -> <its path in the chat>`, and the page shows it; any other way it is a line of
   text nobody can open or download. No `sent` line: say it again, the right way;
 - superman's word is the owner's for housekeeping, not for a release or a publish;

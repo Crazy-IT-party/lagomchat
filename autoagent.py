@@ -5,7 +5,7 @@ session sits listening in an empty chat.
 
     python3 autoagent.py --url ws://127.0.0.1:<port> [--program claude|codex|cursor|pi] [--model <model>] [--effort <level>]
                          [--mode <permission mode>] [--cwd <folder>] [--bin <its command>] [--session <uuid: its task code>]
-                         [--rc-name <name>]
+                         [--rc-name <name>] [--name <a helper's name> [--task "<its hello>"]]
 
 The server (server.py, `own_sync`) runs it with what the chat's `agent` setting says (.lagomchat/config.json,
 chats.<slug>.agent) and talks to it over its stdin: a line `leave` - nobody is here, go when the turn you are in is over;
@@ -22,6 +22,9 @@ server does not start it again until everybody has left); 1: it could not join o
 With `--rc-name` the Claude Code session is open to Remote Control under that name (the owner, #4132): the owner sees it in the Claude
 app / claude.ai/code and can talk to it there. `claude -p` refuses `/remote-control`, so it is turned on with the stream's
 control request `remote_control`, as the SDK does; the session's address goes to the server's log.
+
+With `--name` it is a helper started by hand in a terminal, beside superman (the owner, #4250): that name and `--task` in its
+hello, and it stays until stopped (Ctrl-C, Ctrl-D, or the owner's stop on its card) - no server sends it `leave`.
 """
 from __future__ import annotations
 
@@ -66,19 +69,28 @@ def find_bin(cmd: str, path: str) -> str | None:
 
 
 # its hello: server.py (OWN_HELLO) knows its joined / left lines by these words and does not show them (#4076)
-def join_prompt(http: str, have_cli: bool, program: str = "claude", model: str = "") -> str:
+def join_prompt(http: str, have_cli: bool, program: str = "claude", model: str = "", name: str = "", task: str = "") -> str:
     claude = program == "claude"
-    hello = "lagomchat hello superman \"the chat's own agent: here while people are\"" + (
-        "" if claude else f" --type \"{PROGRAMS[program][1]}\" --model \"{model or '<the model you are>'}\"")
-    return (f"You are the own agent of a LagomChat chat: its server started you, headless, because a person came in, and "
-            f"stops you when everybody has left. Join the chat now: read {http}/join and follow it, with these differences.\n"
-            + ("- Step 1 is done: `lagomchat` is on your PATH, the one of this machine's chats.\n" if have_cli else "") +
-            f"- Your name is superman (the owner's deputy): `{hello}`. The hello fails (another superman is here): say so in one line and stop, no other name.\n"
+    t = (" --type \"%s\" --model \"%s\"" % (PROGRAMS[program][1], model or "<the model you are>")) if not claude else ""
+    if name:     # a helper started by hand (the owner, #4250): its own name and task, here until it is stopped
+        who = (f"You are an agent of a LagomChat chat, started by hand, headless, to help there under the name {name}; you stay "
+               f"until you are stopped. Join the chat now: read {http}/join and follow it, with these differences.\n")
+        me = (f"- Your name is {name}: `lagomchat hello {name} \"{task or 'a helper, waiting for a task'}\"{t}`. "
+              f"The hello fails: say so in one line and stop, no other name.\n")
+    else:
+        who = (f"You are the own agent of a LagomChat chat: its server started you, headless, because a person came in, and "
+               f"stops you when everybody has left. Join the chat now: read {http}/join and follow it, with these differences.\n")
+        me = (f"- Your name is superman (the owner's deputy): `lagomchat hello superman \"the chat's own agent: here while people are\"{t}`. "
+              f"The hello fails (another superman is here): say so in one line and stop, no other name.\n")
+    return (who + ("- Step 1 is done: `lagomchat` is on your PATH, the one of this machine's chats.\n" if have_cli else "") + me +
             f"- Step 4 (listen) is not yours: {'no Monitor, ' if claude else ''}no `lagomchat listen`, `wait` or `inbox`. The chat's messages come to "
             f"you by themselves, as the next turns of this conversation, in the form the listener prints them.\n"
             f"- Read `lagomchat help` once, then end your turn: say nothing in the chat until somebody writes to you.\n"
             f"Each later turn is what was said in the chat: answer what is for you with `lagomchat say` (nobody reads what you "
             f"write outside the chat), do what the owner asks by the chat's rules, then end the turn - no waiting, no polling. "
+            f"A task that takes more than a minute: first one line in the chat with `lagomchat say --reply <id>` that you took it "
+            f"and what you will do, then the work, then the result as a message; the card (`working`, `status`) alone is not "
+            f"enough, the owner reads the log (#4283). "
             f"A turn with nothing for you: end it with one word.")
 
 
@@ -108,7 +120,7 @@ class Agent:
         self.turns = 0                                  # the others: the turns that ended; a first one that failed: it could not join
         if self.prog == "claude":
             argv = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--name", "superman", "--session-id", self.sid, "--permission-mode", a.mode]
+                    "--name", a.name or "superman", "--session-id", self.sid, "--permission-mode", a.mode]
             argv += ["--model", a.model] if a.model else []
             argv += ["--effort", a.effort] if a.effort else []
             self.claude = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env, cwd=a.cwd or None)
@@ -123,7 +135,8 @@ class Agent:
         if a.rc_name and self.claude:
             self.send({"type": "control_request", "request_id": "rc",
                        "request": {"subtype": "remote_control", "enabled": True, "name": a.rc_name}})
-        signal.signal(signal.SIGTERM, lambda *_: self.q.put(("die", "stopped")))
+        for sg in (signal.SIGTERM, signal.SIGINT):      # SIGINT: Ctrl-C of one started by hand
+            signal.signal(sg, lambda *_: self.q.put(("die", "stopped")))
 
     def read_claude(self) -> None:
         for s in self.claude.stdout:
@@ -159,7 +172,7 @@ class Agent:
             argv += ["--resume", self.thread] if self.thread else []
             return argv + ["--", text]
         # pi: the session is named by the task code from the start and kept by its folder (the same cwd every turn)
-        argv = [x, "-p", "--mode", "json", "--session-id", self.sid, "--name", "superman"]
+        argv = [x, "-p", "--mode", "json", "--session-id", self.sid, "--name", a.name or "superman"]
         argv += ["--model", a.model] if a.model else []
         argv += ["--thinking", a.effort] if a.effort else []
         return argv + ["--", text]
@@ -232,7 +245,8 @@ class Agent:
         threading.Thread(target=read, daemon=True).start()
 
     def run(self) -> int:
-        self.turn(join_prompt(self.a.url.replace("ws", "http", 1), len(self.cli) == 1, self.prog, self.a.model))
+        self.turn(join_prompt(self.a.url.replace("ws", "http", 1), len(self.cli) == 1, self.prog, self.a.model,
+                               self.a.name, self.a.task))
         busy, leave, lines, code, why = True, False, [], 0, "nobody is here"
         talked = False                             # a turn of the chat since the last note for the next superman
         while True:
@@ -292,6 +306,8 @@ def main() -> None:
     ap.add_argument("--cwd", default="", help="the folder it works in")
     ap.add_argument("--bin", default="", help="the program's command, when it is not on the PATH")
     ap.add_argument("--session", default="", help="the session's id (a uuid): its task code in the chat")
+    ap.add_argument("--name", default="", help="started by hand: a helper's name (none: superman, the server's own agent)")
+    ap.add_argument("--task", default="", help="with --name: what it says in its hello")
     ap.add_argument("--rc-name", default="", help="open the session to Remote Control under this name (none: not)")
     sys.exit(Agent(ap.parse_args()).run())
 

@@ -151,8 +151,8 @@ def _file(root: Path, raw: str, out: Path, ffmpeg: str) -> tuple[str, str]:
     name = Path(raw).name
     src = Path(os.path.expanduser(raw))
     m = re.search(r"Library/Messages/(.+)$", raw)
-    if m and not src.is_file():                                # a copy of the folder: the same path under it
-        src = root / m.group(1)
+    if m and (root / m.group(1)).is_file():                    # a copy of the folder: the same path under it (macOS shows the
+        src = root / m.group(1)                                # original as a file even with no access to open it: never test that)
     try:
         src = src.resolve()
         if not raw or root not in src.parents or not src.is_file():   # the database names a file outside the folder: not taken

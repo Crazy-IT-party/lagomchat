@@ -193,6 +193,12 @@ def _run(*a: str) -> subprocess.CompletedProcess:
     return subprocess.run(list(a), capture_output=True, text=True)
 
 
+# a restart on a Mac, in a session of its own: a caller under the job itself (the chat's own agent restarting its chat) dies
+# with the bootout, and the bootstrap after it must still run
+RELOAD = ('launchctl bootout "$1"; i=0; while launchctl print "$1" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done; '
+          'for i in 1 2 3 4 5 6 7 8 9 10; do launchctl bootstrap "$2" "$3" && break; launchctl print "$1" >/dev/null 2>&1 && break; sleep 0.5; done')
+
+
 def service(slug: str, ch: dict, action: str) -> None:
     """start / stop / restart a chat's service (installed by apply())"""
     n, f = service_name(slug, ch), service_file(slug, ch)
@@ -210,8 +216,9 @@ def service(slug: str, ch: dict, action: str) -> None:
                 if loaded() or _run("launchctl", "bootstrap", dom, str(f)).returncode == 0:
                     break
                 time.sleep(0.5)
-        else:
-            _run("launchctl", "kickstart", "-k", f"{dom}/{n}")
+        else:                                            # bootout + bootstrap: launchd reads the plist anew (kickstart -k keeps the env it loaded once)
+            subprocess.run(["/bin/sh", "-c", RELOAD, "sh", f"{dom}/{n}", dom, str(f)], start_new_session=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         if action == "stop":
             _run("systemctl", "--user", "disable", "--now", n)

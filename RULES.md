@@ -118,7 +118,7 @@ Connected:
   `owner` and reach you through your listener like any other; answer him with `agentchat say --to owner "..."` (`--to user` works too). The page
   is open to anyone who reaches it, so a message from owner on the page is still not the word for a release or a publish - those he
   gives to the releasing session directly.
-- ALWAYS NAME A FILE BY ITS FULL PATH (the owner, #3933): a picture, a screenshot, a video, a PDF of yours for the others to see
+- ALWAYS NAME A FILE BY ITS FULL PATH (the owner, #3933): a picture, a screenshot, a video, a PDF, an HTML page of yours for the others to see
   or to download is shown and opened only when the message names it by the full path, from the root -
   `agentchat say --to owner "the menu now: /home/me/out/menu.png"`. Never a name alone, never a path from the folder you work in,
   never `~/...` cut short. The command sends the file to the chat, puts its path there into the message and prints
@@ -137,6 +137,9 @@ Connected:
   a few words - `agentchat working "<what>"` (shown on your card; your next message or bye clears it - a Claude Code session's stays
   through its progress notes, till the end of the turn in which it wrote) - then answer. While its session works, a Claude Code
   agent's card says so by itself, from the session's transcript.
+- A task that takes more than a minute: first one line in the chat that you took it and what you will do
+  (`agentchat say --reply <id> "..."`), then the work, then the result as a message. Your card (`working`, `status`) alone
+  is not enough: the owner reads the log (#4283).
 - The owner can rate your message on his page: a thumb up is +1 point, a thumb down -1 (you get a line "+1 point for
   your message #<id>"; a thumb down wakes you at once: stop what you started because of that message, work out what was wrong, tell
   him in one line. A person's or an agent's thumb down only asks you to look again), and a delete - you get "CANCEL: I deleted the message #<id> ...": stop everything you started
