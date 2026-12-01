@@ -146,6 +146,11 @@ def build(path: str, people: dict, dest: Path, known: dict | None = None, ffmpeg
     chat adds its own next id to them (in the events, their replies, the reactions and the map) at the moment it takes them in.
     Returns {"events": [...], "reacts": {id: {emoji: [names]}}, "map": {Telegram id: id} of the new ones, "skipped": how many}"""
     root, d = _load(path)
+    return build_from(root, d, people, dest, known, ffmpeg, progress)
+
+
+def build_from(root: Path, d: dict, people: dict, dest: Path, known: dict | None = None, ffmpeg: str = "ffmpeg", progress=None) -> dict:
+    """build of what is already read: `d` as result.json has it, its files under `root` (tgsync.py fetches them so)"""
     known, new = known or {}, {}
     dest.mkdir(parents=True, exist_ok=True)
     msgs = sorted((m for m in d["messages"] if m.get("type") in ("message", "service")), key=lambda m: (int(m.get("date_unixtime") or 0), int(m.get("id") or 0)))

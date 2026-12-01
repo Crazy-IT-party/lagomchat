@@ -72,7 +72,8 @@ CHAT_DEFAULTS = {"title": "", "host": "", "port": 0, "main": False, "auth": Fals
                  "via": "",                              # how the chat is reached: '' (by its address: this machine, or Cloudflare) / ngrok / caddy
                  "ngrok_oauth": "",                      # an ngrok chat whose sign-in is ngrok's: the provider there (none: google)
                  "cf_aud": "", "embed_url": "", "leave_delay": 1800, "idle_hide": 1800,
-                 "agent_turns": 10}
+                 "agent_turns": 10,
+                 "bind": ""}                             # a chat of this machine only: the address it listens on besides 127.0.0.1 (#4429)
 DEFAULTS = {"owner_email": "", "domain": "", "domains": [], "moved_from": [], "plugins": [],
             "cloudflare": {"token": "", "account": "", "tunnel": "", "idp": "", "team": "", "zones": {}},
             "ngrok": {"authtoken": "", "bin": ""},      # chats reached through an ngrok tunnel (one agent for them all)
@@ -119,7 +120,58 @@ def normal(c: dict) -> dict:
             ch["agent"]["remote_control"] = False
         off = ch.get("features_off") if isinstance(ch.get("features_off"), list) else []
         ch["features_off"] = [x for x in FEATURES if x in off]
+        ch["bind"] = bind_norm(ch.get("bind"))
     return out
+
+
+# where a chat of this machine only listens (the owner, #4429): 127.0.0.1 alone by default; or also one address of the machine
+# (192.168.x.x: the local network reaches it), or 0.0.0.0 - every network the machine is on. It has no sign-in: whoever reaches
+# the port is the owner, so 0.0.0.0 is taken only after a warning and a yes. A chat behind Cloudflare, ngrok or Caddy stays on 127.0.0.1
+WIDE = ("0.0.0.0", "::")
+
+
+def bind_norm(b) -> str:
+    """the bind as the config keeps it: '' (127.0.0.1 alone), an IP address, or 0.0.0.0 / ::; anything else is ''"""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(str(b or "").strip())
+    except ValueError:
+        return ""
+    return "" if a.is_loopback else str(a)
+
+
+def bind_hosts(ch: dict) -> str:
+    """LAGOMCHAT_HOST of the chat's server: the addresses it listens on, comma-separated; 127.0.0.1 is always among them (the
+    agents, the manager and the other chats of this machine reach it there)"""
+    b = bind_norm(ch.get("bind")) if via(ch) == "local" else ""
+    return b if b in WIDE else f"{b},127.0.0.1" if b else "127.0.0.1"
+
+
+_IPS: list = [0.0, []]
+
+
+def local_ips() -> list[str]:
+    """the IPv4 addresses of this machine but 127.x, for the choice of a bind; asked of the system once in 30 s (a list of the
+    chats asks it for each)"""
+    if time.time() - _IPS[0] < 30:
+        return list(_IPS[1])
+    out = []
+    for cmd in (["/sbin/ifconfig"], ["ifconfig"], ["ip", "-4", "-o", "addr"], ["/usr/sbin/ip", "-4", "-o", "addr"]):   # a service's PATH has no sbin
+        try:
+            txt = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        out = [a for a in re.findall(r"\binet (?:addr:)?(\d+\.\d+\.\d+\.\d+)", txt) if not a.startswith("127.")]
+        if out:
+            break
+    _IPS[:] = [time.time(), list(dict.fromkeys(out))]
+    return list(_IPS[1])
+
+
+def lan_urls(ch: dict) -> list[str]:
+    """the addresses other machines open a chat of this machine at: none while it listens on 127.0.0.1 alone"""
+    b = bind_norm(ch.get("bind")) if via(ch) == "local" else ""
+    return [f"http://{a}:{ch['port']}" for a in (local_ips() if b in WIDE else [b] if b else [])]
 
 
 def save(c: dict) -> None:
@@ -155,7 +207,7 @@ def service_file(slug: str, ch: dict) -> Path:
 
 
 def service_env(c: dict, slug: str, ch: dict) -> dict:
-    env = {"LAGOMCHAT_CONF": ch["conf"], "LAGOMCHAT_DATA": ch["data"], "LAGOMCHAT_HOST": "127.0.0.1",
+    env = {"LAGOMCHAT_CONF": ch["conf"], "LAGOMCHAT_DATA": ch["data"], "LAGOMCHAT_HOST": bind_hosts(ch),
            "LAGOMCHAT_PORT": str(ch["port"]), "HOME": str(HOME),     # the home the config was made in: its chats list, settings, gh
            "PATH": "/opt/homebrew/bin:/usr/bin:/bin" if MAC else "/usr/local/bin:/usr/bin:/bin"}
     for key, var in ENV.items():
@@ -484,7 +536,8 @@ def status(c: dict) -> list[dict]:
     out, code = [], code_time()
     for slug, ch in sorted(c["chats"].items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0)):
         out.append({"slug": slug, "title": _read(Path(ch.get("data") or "/nonexistent") / "title.txt") or ch.get("title") or slug, "url": chat_url(ch), "port": ch["port"],
-                    "main": bool(ch.get("main")), "running": listening(ch["port"]), "local": via(ch) == "local", "via": via(ch)})
+                    "main": bool(ch.get("main")), "running": listening(ch["port"]), "local": via(ch) == "local", "via": via(ch),
+                    "lan": lan_urls(ch)})
         # runs code older than what is on disk now: a server.py change waits for this chat's restart
         out[-1]["stale"] = out[-1]["running"] and started(ch["port"]) < code
     return out
@@ -513,9 +566,9 @@ def _create(c: dict, title: str, slug: str, **more) -> dict:
     return {"slug": slug, "url": chat_url(ch)}
 
 
-def create_local(c: dict, title: str, slug: str) -> dict:
-    """a chat on this machine only (http://127.0.0.1:<port>): no domain, no Cloudflare, no sign-in"""
-    return _create(c, title, slug)
+def create_local(c: dict, title: str, slug: str, bind: str = "") -> dict:
+    """a chat on this machine only (http://127.0.0.1:<port>; with a bind, also there): no domain, no Cloudflare, no sign-in"""
+    return _create(c, title, slug, bind=bind_norm(bind))
 
 
 def delete_local(c: dict, slug: str) -> dict:

@@ -5,3 +5,4 @@ pywebpush>=2.0
 numpy>=1.26
 pillow>=10
 websockets>=12
+telethon>=1.36

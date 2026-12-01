@@ -112,14 +112,33 @@ def serve(open_browser: bool) -> None:
             if t:
                 ch["title"] = t
         return {"config": c, "chats": L.status(c), "fronts": L.fronts(c), "platform": "mac" if L.MAC else "linux", "config_file": str(L.CFG),
+                "ips": L.local_ips(),
                 "repo": str(HERE), "cloudflare_ready": bool(c["cloudflare"].get("token") and c["cloudflare"].get("account")
                                                             and c["cloudflare"].get("tunnel") and c.get("domain"))}
 
     async def api_state(_req):
         return ok(await asyncio.to_thread(state))
 
-    def _save(new: dict) -> dict:
+    def bind_checked(bind, ok) -> str:
+        """an address typed for a chat to listen on (#4429, #4431): one of this machine's now (else its server would not start),
+        or 0.0.0.0 only with the yes to its warning (the page asks it)"""
+        raw, b = str(bind or "").strip(), L.bind_norm(bind)
+        if raw and not b and raw not in ("127.0.0.1", "localhost", "::1"):
+            raise L.Fail(f"{raw!r} is not an IP address: 127.0.0.1, an address of this machine, or 0.0.0.0")
+        if b in L.WIDE:
+            if ok is not True:
+                raise L.Fail("0.0.0.0: every network of this machine reaches the chat with no sign-in; confirm it first")
+        elif b and b not in L.local_ips():
+            raise L.Fail(f"{b} is not an address of this machine now ({', '.join(L.local_ips()) or 'none but 127.0.0.1'}): "
+                         "a chat cannot listen on it - is the VPN or the network up?")
+        return b
+
+    def _save(new: dict, wide_ok=None) -> dict:
         old = L.load()
+        for s, ch in (new.get("chats") or {}).items():
+            if L.bind_norm(ch.get("bind")) != L.bind_norm((old["chats"].get(s) or {}).get("bind")) or \
+                    (str(ch.get("bind") or "").strip() and not L.bind_norm(ch.get("bind"))):
+                bind_checked(ch.get("bind"), wide_ok)       # a bind changed; one kept as it was is not asked again
         c = L.normal(new)
         if set(c["chats"]) != set(old["chats"]):
             raise L.Fail("chats are added and deleted with their own buttons")
@@ -151,7 +170,8 @@ def serve(open_browser: bool) -> None:
     async def api_save(req):
         async with lock:
             try:
-                return ok(await asyncio.to_thread(_save, (await req.json())["config"]))
+                q = await req.json()
+                return ok(await asyncio.to_thread(_save, q["config"], q.get("wide_ok")))
             except (L.Fail, KeyError, ValueError, TypeError) as e:
                 return bad(e)
 
@@ -203,7 +223,7 @@ def serve(open_browser: bool) -> None:
             return out["result"]
         if q.get("where") in ("ngrok", "caddy"):
             return L.create_remote(c, q.get("title") or "", q.get("slug") or "", q["where"], q.get("host") or "")
-        return L.create_local(c, q.get("title") or "", q.get("slug") or "")
+        return L.create_local(c, q.get("title") or "", q.get("slug") or "", bind_checked(q.get("bind"), q.get("wide_ok")))
 
     async def api_new(req):
         async with lock:

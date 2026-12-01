@@ -109,8 +109,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Forward: the owner's bar of a message sends it into another running chat of this machine (a list as on the rail); it
   comes there as the owner's message marked only "Forwarded" - not from whom nor from which chat - with the files it names.
 - Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading. A click on the date of the
-  day pill over the log opens the browser's own date picker: a day picked goes to its first message (no messages that
-  day: the next day that has some).
+  day pill over the log opens a month with a dot under every day that has messages (a click on the month's name: the
+  months, on the year: the years); a day goes to its first message and stays in sight while the older messages load
+  around it. The export's from and till pick their days in the same month.
 - 8 UI languages (en, ru, cs, de, uk, be, es, sv), translations of people's messages, colour themes (the palette button:
   system, light, dark and nineteen more - ten of them light ones after colour schemes known from Vim: Solarized, Gruvbox,
   PaperColor, One, Catppuccin, Tokyo Day, Rosé Pine, GitHub, PeachPuff, Everforest), sizes, custom join/leave sounds,
@@ -126,7 +127,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   is not shown in a frame - says so, also when the chat was picked in the pane's rail, with **Sign in** (the window goes to that chat's own split page and comes back with the same
   layout) and **Try again**.
 - A phone: the side panel (people, agents, questionnaires, the calendar) is a page of its own over the chat, opened by
-  a button of the top bar and closed by a swipe to the right from the left half of the screen; a swipe towards the edge
+  a button of the top bar and closed by a swipe to the right from the left half of the screen (the settings the same way:
+  a section back to their list, the list closed); a swipe towards the edge
   across the chats' rail folds it, one from the edge opens it again (also on a tablet); your own picture stays in
   the top bar's right corner, the people's and the agents' faces beside the title (more than two faces: the title gets a
   row of its own on top); a message box with a second line of text puts its buttons along its edges.
@@ -134,6 +136,10 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Import (the owner; Settings > Import / export): a Telegram chat (Telegram Desktop's export, the format JSON) or an
   iMessage conversation, with its people, pictures, voice messages, replies and reactions. The chat is in the order of
   time: an imported history older than the chat's own messages comes before them.
+- Sync from Telegram (one way, by itself): `.lagomchat/venv/bin/python tgsync.py login` once in a terminal (api_id /
+  api_hash of my.telegram.org, then the code Telegram sends; your account, kept in `.lagomchat/telegram/`, 0600), then
+  `.lagomchat/venv/bin/python tgsync.py on <chat> <Telegram id> [seconds]` (`dialogs` lists the ids): every 5 minutes
+  (or the seconds given, 60 at least) the chat's server brings in what came since the last message imported, as the import does. Edits and reactions made later in Telegram stay out.
 - Export of a day as one page: the button right of Search asks from - till (today up to now unless changed, a day at
   most) and gives one HTML file with the pictures, the videos and the voice messages in it (their words and
   translations too), up to 150 MB: it opens in any browser with nothing beside it. A voice message over, the next one
@@ -178,6 +184,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `talks.py` | the chat cut into talks (title, summary, topic, tags) and a kind for every message, for the search - the same model server |
 | `imgdesc.py` | what is on the pictures, for the search (vision server from `LAGOMCHAT_VISION_URL`, else the line in `.lagomchat/vision_url` - one for every chat) |
 | `tgimport.py`, `imimport.py` | a Telegram chat (Telegram Desktop's JSON export) and an iMessage conversation brought into a chat |
+| `tgsync.py` | a Telegram chat kept in sync with a chat, one way, as the owner's account (Telethon); its login and the `on` / `off` of a chat |
 | `skills/` | Claude Code skills for agents: join, ops, superman's commands |
 | `split.html` | the split view (`/split`): chats in panes, the layout in the address |
 | `ios/` | the iPhone and iPad app (Swift, the system's web view; `ios/build.sh`) |
@@ -286,7 +293,7 @@ A chat is made for one of four places (the manager, "New chat"):
 
 | where | its address | sign-in it starts with |
 |---|---|---|
-| this computer only | `http://127.0.0.1:<port>` | none |
+| this computer only | `http://127.0.0.1:<port>`; "Listens on" can add an IP address of the machine, typed (a VPN's too; its addresses are offered; other computers there open `http://<it>:<port>`) or `0.0.0.0` (every network it is on, asked to confirm) | none: whoever reaches the port is the owner |
 | Cloudflare | `<name>.<domain>` through a Cloudflare tunnel; made by the API (token, account, tunnel in Settings) | Cloudflare Access |
 | ngrok | your ngrok domain; one ngrok agent serves every such chat (`.lagomchat/ngrok.yml`, written from the config) | ngrok signs people in (Google, or another provider it has an app for) and tells the chat the email |
 | own domain (Caddy) | a name whose DNS points to this machine; the sites are written to `.lagomchat/Caddyfile` | the chat's own (`oauth`): set up its providers, until then nobody gets in |

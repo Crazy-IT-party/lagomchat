@@ -37,6 +37,7 @@ import fcntl
 import hashlib
 import importlib
 from email.utils import formatdate, parsedate_to_datetime
+import ipaddress
 import json
 import math
 import os
@@ -69,6 +70,7 @@ from agentchat import GH, PR_FIELDS, _front, claude_usage, frame, line, pr_summa
 from ratings_db import RatingsDB  # noqa: E402
 import auth  # noqa: E402
 import tgimport  # noqa: E402
+import tgsync  # noqa: E402
 import imimport  # noqa: E402
 from vecsearch import VecIndex  # noqa: E402
 from imgdesc import Down as VisionDown, ImgDesc, KINDS as PIC_KINDS  # noqa: E402
@@ -1692,6 +1694,11 @@ class Chat:
                 for ws in list(socks):
                     await send(ws, json.dumps({"event": e}, ensure_ascii=False))
                 self.delivered[task] = e["id"]
+        await self.to_pages(e)
+        if e["kind"] in ("hello", "bye", "gone"):
+            await self.watch_all({"type": "agents", "agents": self.roster()})
+
+    async def to_pages(self, e: dict) -> None:
         # the pages (the owner, 2026-10-31: his own message shows on the page only after a reload, now and then): a timeout
         # per socket - a half-open one through the tunnel must not hold the others - and a journal line per message
         sent = []
@@ -1712,8 +1719,6 @@ class Chat:
             sent.append(f"{tag}{'' if ok else '!'}")
         if e["kind"] == "msg":
             print(f"[fanout] #{e['id']} {e['agent']} -> pages: {', '.join(sent) or 'none'}", flush=True)
-        if e["kind"] in ("hello", "bye", "gone"):
-            await self.watch_all({"type": "agents", "agents": self.roster()})
 
     def shown(self, e: dict) -> dict:
         """a person's event with the name the person picked (the owner, #1709: one name - 'Господин'), for the listeners' lines;
@@ -3986,7 +3991,7 @@ async def api_chats(req: web.Request) -> web.Response:
     if v["role"] != "owner":
         return web.json_response({"ok": False, "error": "the owner's only"}, status=403)
     here = req.headers.get("X-Forwarded-Host") or req.headers.get("Host", "")
-    here = _chat_url(here if here.startswith(("127.", "localhost")) else here.split(":")[0])
+    here = _here_url(here)
     args, tmp = ["list"], None
     if req.method == "POST":
         if _other_site(req):
@@ -4055,8 +4060,21 @@ async def api_chats(req: web.Request) -> web.Response:
     except ValueError:
         r = {"ok": False, "error": (err.decode() or out.decode())[-400:]}
     if r.get("ok") and args[0] == "list":
+        try:
+            import lagomcfg
+            cfg = lagomcfg.load()["chats"]
+        except Exception:
+            cfg = {}
+        out = []
         for x in r["result"]:
             x["here"] = x["url"] == here
+            ch = cfg.get(x.get("slug"))
+            u = _url_for(req, ch) if ch else x["url"]
+            if u:                                        # the address the person reaches it at (#4450); none from there: not listed
+                # its other addresses: the person's own list may have it by one of them (opened there before), it is this one
+                alt = [a for a in [x["url"], *(lagomcfg.lan_urls(ch) if ch else [])] if a != u]
+                out.append({**x, "url": u, "alt": alt})
+        r["result"] = out
     return web.json_response(r)
 
 
@@ -4322,14 +4340,17 @@ CHAT_ICONS = Path.home() / ".config/agentchat-chats"
 
 
 async def api_chaticons(req: web.Request) -> web.Response:
-    """the chats' icons for everybody's rail (the owner, #1349): {"https://<host>": {t, c, img}} - only how they look"""
-    await need_viewer(req)
+    """the chats' icons for the rail (the owner, #1349): {"https://<host>": {t, c, img, title}} - only how they look, and only of
+    the chats this person may see, as the unread counts (a guest got every chat's address and title, the owner #4445)"""
+    v = await need_viewer(req)
+    HOST_SELF.setdefault("host", _self_host(req))
     try:
         reg = json.loads((CHAT_ICONS / "chats.json").read_text())
     except (OSError, ValueError):
         reg = {}
-    return web.json_response({_chat_url(c["host"]): {**(c.get("icon") or {}), "title": c.get("title", "")}
-                              for c in reg.values() if c.get("host")})
+    urls = {id(c): _url_for(req, c) for c in reg.values() if c.get("host") and _may_see_chat(c, v)}
+    return web.json_response({u: {**(c.get("icon") or {}), "title": c.get("title", "")} for c in reg.values() if (u := urls.get(id(c)))},
+                             headers={"Cache-Control": "no-store"})
 
 
 def _may_see_chat(c: dict, v: dict) -> bool:
@@ -4393,7 +4414,7 @@ def _seen_load() -> dict:
 def _seen_url(req: web.Request) -> str:
     """this chat's address as the person's browser has it: the key of what they read here"""
     host = req.headers.get("X-Forwarded-Host") or req.host
-    return _chat_url(host if host.startswith(("127.", "localhost")) else host.split(":")[0])
+    return _here_url(host)
 
 
 def _seen_here(req: web.Request, v: dict) -> int:
@@ -4437,6 +4458,57 @@ def _chat_url(host: str) -> str:
     return f"http://{host}" if host.startswith(("127.", "localhost")) else f"https://{host}"
 
 
+def _here_url(host: str) -> str:
+    """this chat's address as the config names it, from the Host the browser sent: a page opened at an address of the
+    machine (192.168.x.x:<port>, a chat that listens on its network, #4429) is the chat of 127.0.0.1:<port>"""
+    if host.startswith(("127.", "localhost")):
+        return _chat_url(host)
+    name = host.split("]")[0].lstrip("[") if host.startswith("[") else host.split(":")[0]
+    try:
+        ipaddress.ip_address(name)
+        return f"http://127.0.0.1:{PORT}"
+    except ValueError:
+        return _chat_url(name)
+
+
+def _host_name(host: str) -> str:
+    """the name of a Host header without its port: 'a.b:8080' -> 'a.b', '[::1]:80' -> '::1'"""
+    return host.split("]")[0].lstrip("[") if host.startswith("[") else host.split(":")[0]
+
+
+def _self_host(req: web.Request) -> str:
+    """this chat's host as the registry has it: a page opened at an address of the machine (#4429) is the chat of 127.0.0.1"""
+    h = _host_name(req.host)
+    try:
+        ipaddress.ip_address(h)
+        return "127.0.0.1"
+    except ValueError:
+        return h
+
+
+def _url_for(req: web.Request, c: dict) -> str | None:
+    """a chat's address on the rail of this page (the owner, #4450): as the person reaches the chats - a page opened from another
+    computer by an address of this machine (192.168.x.x:<port>, a VPN's) gets the chats of this machine by that address and their
+    ports; one that listens on 127.0.0.1 alone cannot be reached from there: None. On this machine, or through a domain: as it is"""
+    u = _chat_url(str(c.get("host") or f'127.0.0.1:{c.get("port")}'))
+    name = "" if from_proxy(req) else _host_name(req.host)
+    if not u.startswith("http://127.") or not name or name.startswith("127.") or name in ("localhost", "::1"):
+        return u
+    try:
+        import lagomcfg
+        b = lagomcfg.bind_norm(c.get("bind"))
+    except Exception:
+        return None
+    if not b:
+        return None
+    try:
+        ipaddress.ip_address(name)
+        at = name if b in lagomcfg.WIDE or b == name else b        # an address the person typed: that one, if the chat is on it
+    except ValueError:
+        at = name                                                  # a name of the machine (mac.local): the person's own way to it
+    return f'http://{f"[{at}]" if ":" in at else at}:{c.get("port") or u.rsplit(":", 1)[-1]}'
+
+
 async def api_seen(req: web.Request) -> web.Response:
     """the last message id read in this chat, by the person's email, for the other chats' circles (the owner, #1860) and for
     the person's other pages of this chat: a phone does not open at what was read on the computer (the owner, #3572)"""
@@ -4468,7 +4540,7 @@ async def api_seen(req: web.Request) -> web.Response:
 async def api_chatnew(req: web.Request) -> web.Response:
     """how much is new in the other chats on this Mac, for the circles on the rail (the owner, #1445): ?s={"https://<host>": last seen id}"""
     v = await need_viewer(req)
-    HOST_SELF.setdefault("host", req.host.split(":")[0])
+    HOST_SELF.setdefault("host", _self_host(req))
     try:
         seen = json.loads(req.query.get("s") or "{}")
         seen = seen if isinstance(seen, dict) else {}
@@ -4485,12 +4557,14 @@ async def api_chatnew(req: web.Request) -> web.Response:
     for c in reg.values():
         if not c.get("host") or not c.get("data") or not _may_see_chat(c, v):
             continue
-        url = _chat_url(c["host"])
+        url, key = _url_for(req, c), _chat_url(c["host"])      # the page's address of it; what was read is kept by the registry's
+        if not url:
+            continue
         try:
             s = int(seen.get(url) or 0)
         except (TypeError, ValueError):
             s = 0
-        s = max(s, int(mine.get(url) or 0))
+        s = max(s, int(mine.get(key) or 0))
         out[url] = await asyncio.to_thread(_new_in, Path(c["data"]) / "chat.jsonl", s, v.get("task") or "")
     return web.json_response(out)
 
@@ -5588,7 +5662,7 @@ def _prefs_chats(req: web.Request, em: str) -> tuple[str, list | None, dict]:
     """this chat's address as the shared settings name it, the chats of this machine the person may pick among (None: no
     install around, the page shows the list it has), and their titles by address"""
     host = req.headers.get("X-Forwarded-Host") or req.headers.get("Host", "")
-    here, urls, titles = _chat_url(host if host.startswith(("127.", "localhost")) else host.split(":")[0]), None, {}
+    here, urls, titles = _here_url(host), None, {}
     try:
         import lagomcfg
         chats = lagomcfg.load().get("chats", {})
@@ -7487,6 +7561,7 @@ IMPORT: dict = {"run": False}
 IMPORT_DIR = UPLOADS / "tg"
 IMPORT_ROOTS = tuple((UPLOADS / x).resolve() for x in ("tg", "im"))
 IMPORT_PENDING = DATA / "import_pending.json"
+IMP_LOCK = asyncio.Lock()      # one import at a time: by hand or the sync from Telegram, each reads and writes the map of what came
 
 
 def _imp_known(tg: str, src: str = "tg") -> tuple[Path, dict]:
@@ -7600,7 +7675,20 @@ def _imp_ls(path: str, src: str) -> dict:
             "more": len(kids) > IMP_LS_MAX}
 
 
+def _imp_take(r: dict, f: Path, known: dict) -> int:
+    """what a build made joins the log, and the map of what came is written: the first id"""
+    base = chat.take_in(r["events"], r["reacts"]) if r["events"] else chat.next_id
+    known.update({k: base + i for k, i in r["map"].items()})
+    f.write_text(json.dumps(known))
+    return base
+
+
 async def _imp_run(path: str, people: dict, scan: dict) -> None:
+    async with IMP_LOCK:
+        await _imp_run1(path, people, scan)
+
+
+async def _imp_run1(path: str, people: dict, scan: dict) -> None:
     loop = asyncio.get_running_loop()
 
     def progress(i: int, n: int) -> None:
@@ -7612,9 +7700,7 @@ async def _imp_run(path: str, people: dict, scan: dict) -> None:
             r = await asyncio.to_thread(imimport.build, path, scan["chat"], people, UPLOADS / "im" / scan["tg"], known, FFMPEG, progress)
         else:
             r = await asyncio.to_thread(tgimport.build, path, people, IMPORT_DIR / (re.sub(r"\D", "", scan["tg"]) or "0"), known, FFMPEG, progress)
-        base = chat.take_in(r["events"], r["reacts"]) if r["events"] else chat.next_id
-        known.update({k: base + i for k, i in r["map"].items()})
-        f.write_text(json.dumps(known))
+        base = _imp_take(r, f, known)
         IMPORT_PENDING.unlink(missing_ok=True)
         IMPORT.update(run=False, added=len(r["events"]), error="")
         print(f'[import] {scan["src"]} {scan["name"]!r}: {len(r["events"])} messages from #{base}, {r["skipped"]} left out', flush=True)
@@ -7678,6 +7764,92 @@ async def api_import(req: web.Request) -> web.Response:
     print(f'[import] {v.get("name")}: {src} {scan["name"]!r} from {scan["path"]}', flush=True)
     asyncio.create_task(_imp_run(scan["path"], people, scan))
     return web.json_response({"ok": True, "state": _imp_view()})
+
+
+# the sync from Telegram (tgsync.py, the owner #4417): the config folder's tg_sync.json names a Telegram chat, and every few
+# minutes its messages newer than the last one brought in come as an import does - as the owner's account (the install's
+# telegram/ folder) and the person the earlier imports made of the other one. No agent is woken by them; the pages show them
+TGS_STATE = DATA / "tg_sync.json"
+
+
+def _tgs_people(d: dict) -> dict:
+    """the accounts of the fetched messages: the one that fetched them is the owner, any other the person an earlier import or
+    sync made of it (its messages' task user:tg:<id>), else a new person under the name it has in Telegram"""
+    out = {}
+    for m in d["messages"]:
+        u = str(m.get("from_id") or m.get("actor_id") or "")
+        if not u or u in out:
+            continue
+        if u == f'user{d["me"]}':
+            out[u] = {"name": USER["name"], "task": USER["task"]}
+            continue
+        task = "user:tg:" + re.sub(r"\D", "", u)
+        old = next((e for e in reversed(chat.events) if e.get("task") == task), None)
+        name = old["agent"] if old else _name_of(str(m.get("from") or "")) or "tg" + re.sub(r"\D", "", u)
+        out[u] = {"name": name, "task": task}
+    return out
+
+
+async def _tgs_once(cl, peer: int) -> int:
+    """one look: what came since the last one, brought in. Returns how many messages"""
+    async with IMP_LOCK:
+        f, known = _imp_known(str(peer))
+        try:
+            st = json.loads(TGS_STATE.read_text())
+            last = int(st.get("last") or 0) if int(st.get("peer") or 0) == peer else 0
+        except (OSError, ValueError, AttributeError, TypeError):
+            last = 0
+        after = max([last] + [int(k) for k in known if k.isdigit()])
+        root = (IMPORT_DIR / str(peer) / "sync").resolve()
+        d = await tgsync.fetch(cl, peer, after, root)
+        n = 0
+        if d["messages"]:
+            r = await asyncio.to_thread(tgimport.build_from, root, d, _tgs_people(d), IMPORT_DIR / str(peer), known, FFMPEG)
+            if r["events"]:
+                base, n = _imp_take(r, f, known), len(r["events"])
+                for e in r["events"]:
+                    await chat.to_pages(e)
+                print(f'[tgsync] {d["name"]!r}: {n} messages from #{base}, {r["skipped"]} left out', flush=True)
+        TGS_STATE.write_text(json.dumps({"peer": peer, "last": d["last"], "t": round(time.time())}))
+        shutil.rmtree(root, ignore_errors=True)               # what was kept is in the import's folder (a hard link or a copy)
+        return n
+
+
+async def tgsync_loop() -> None:
+    """the chat's tg_sync.json and the install's Telegram login looked at every minute; a look at Telegram every `every` s"""
+    said, cl, key = "", None, None
+    while True:
+        why = ""
+        try:
+            c, cr = tgsync.conf(auth.CONF), tgsync.creds()
+            why = "" if c and cr else "off" if not c else "no Telegram login: .lagomchat/venv/bin/python tgsync.py login"
+            if not why:
+                if key != cr:
+                    if cl:
+                        await cl.disconnect()
+                    cl, key = tgsync.client(*cr), cr
+                if not cl.is_connected():
+                    await cl.connect()
+                if not await cl.is_user_authorized():
+                    why = "the Telegram login is no longer valid: .lagomchat/venv/bin/python tgsync.py login"
+                else:
+                    try:
+                        t = json.loads(TGS_STATE.read_text()).get("t") or 0
+                    except (OSError, ValueError, AttributeError):
+                        t = 0
+                    if time.time() - t >= c["every"] - 5:
+                        await _tgs_once(cl, c["peer"])
+        except ImportError:
+            why = "no telethon in the chat's python: pip install telethon"
+        except Exception as x:
+            why = f"{type(x).__name__}: {str(x)[:200]}"
+            with contextlib.suppress(Exception):
+                await cl.disconnect()
+        if why != said:
+            if why != "off" or said:
+                print(f"[tgsync] {why or 'on'}", flush=True)
+            said = why
+        await asyncio.sleep(60)
 
 
 # ---------------------------------------------------------------- export (the owner, 2026-11-07, #261)
@@ -8251,6 +8423,7 @@ async def on_start(app):
     app["parcels"] = asyncio.create_task(parcels_loop())
     app["owner"] = asyncio.create_task(owner_loop())
     app["prefs"] = asyncio.create_task(prefs_loop())
+    app["tgsync"] = asyncio.create_task(tgsync_loop())
 
 
 async def on_stop(app):
@@ -8389,7 +8562,9 @@ def main():
     app.on_shutdown.append(on_stop)
     # a restart stops in a second or two: the open sockets are closed (1012 "service restart": the pages and listeners reconnect),
     # not waited for - aiohttp waited its 60 s for them and Cloudflare showed its error page meanwhile (superman #1608)
-    web.run_app(app, host=os.environ.get("LAGOMCHAT_HOST", "0.0.0.0"), port=PORT, access_log=None, print=lambda *_: None, shutdown_timeout=2)
+    # LAGOMCHAT_HOST: one address or several, comma-separated (a chat of this machine on its local network too, #4429)
+    hosts = [h.strip() for h in os.environ.get("LAGOMCHAT_HOST", "0.0.0.0").split(",") if h.strip()] or ["0.0.0.0"]
+    web.run_app(app, host=hosts if len(hosts) > 1 else hosts[0], port=PORT, access_log=None, print=lambda *_: None, shutdown_timeout=2)
 
 
 if __name__ == "__main__":
