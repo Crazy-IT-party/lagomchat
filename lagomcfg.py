@@ -216,6 +216,8 @@ def service_env(c: dict, slug: str, ch: dict) -> dict:
             env[var] = str(v)
     if ch.get("cf_aud"):
         env["LAGOMCHAT_CF_AUD"] = ch["cf_aud"]
+    if bind_hosts(ch) != "127.0.0.1":                     # on the network: the owner by this machine's address, the others let in (#4464)
+        env["LAGOMCHAT_LAN"] = "1"
     if (c.get("cloudflare") or {}).get("team"):            # the Access team the sign-in's tokens come from (no default in the code)
         env["LAGOMCHAT_CF_TEAM"] = c["cloudflare"]["team"]
     return env

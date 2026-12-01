@@ -50,7 +50,7 @@ def conf_lines(name: str) -> list[str]:
 SECRET_FILE = Path(os.environ.get("LAGOMCHAT_SECRET", CONF / "secret"))
 COOKIE = "ac_s"
 # a person's id: e:<a hash of the email>, or (the owner, 2026-11-03, #1497) g:<Google sub>
-SID_RE = re.compile(r"g:\d{5,30}|e:[0-9a-f]{16}")
+SID_RE = re.compile(r"g:\d{5,30}|e:[0-9a-f]{16}|l:[0-9a-f]{16}")     # l: a person of a chat on the network, by a name (#4464)
 SESSION_DAYS = 30
 
 
@@ -90,7 +90,15 @@ def read_token(tok: str | None) -> dict | None:
         return None
 
 
+# a chat of this machine that listens on its network too (lagomcfg.bind_hosts, the owner #4464): the owner is who comes from this
+# machine (127.0.0.1, or an address of its own), anybody else gives a name and waits for the owner's Let in - the chat's server
+# is told so by its service (LAGOMCHAT_LAN=1), and it holds whatever signin.json or auth_off say
+LAN = os.environ.get("LAGOMCHAT_LAN") == "1"
+
+
 def enforced() -> bool:
+    if LAN:
+        return True
     if (CONF / "auth_off").exists():
         return False
     return os.environ.get("LAGOMCHAT_AUTH") == "1" or (CONF / "auth_on").exists()
@@ -143,7 +151,9 @@ def signin_conf() -> dict:
 
 
 def mode() -> str:
-    """where a person's email comes from: access / oauth / header"""
+    """where a person's email comes from: access / oauth / header; lan: no email - a name, let in by the owner"""
+    if LAN:
+        return "lan"
     m = signin_conf().get("mode")
     return m if m in MODES else "access" if owner_email() else "oauth"
 

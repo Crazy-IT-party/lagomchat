@@ -1608,7 +1608,7 @@ class Chat:
             self.agent_run, self.agent_paused = 0, False         # a person spoke: the agents' count starts again (#2285)
         if kind == "msg" and a["task"] == "user":
             await self.clear_waiting(e)                          # the owner answered an agent that was waiting for him
-            if (KNOCKS or GUESTS) and e.get("reply"):
+            if (KNOCKS or GUESTS or LAN_PEOPLE) and e.get("reply"):
                 await knock_answer(e)
         if cleared:
             await self.watch_all({"type": "agents", "agents": self.roster()})
@@ -2467,6 +2467,26 @@ def from_proxy(req: web.Request) -> bool:
     return any(h in req.headers for h in ("X-Forwarded-For", "X-Forwarded-Host", "CF-Connecting-IP", "CF-Ray"))
 
 
+def lan_owner(req: web.Request) -> bool:
+    """a chat on the network (auth.LAN, the owner #4464): the owner is who comes from this machine - 127.0.0.1 or an address of
+    its own (the one the chat listens on among them) - straight, not through a proxy"""
+    if from_proxy(req):
+        return False
+    ip = req.remote or ""
+    if ip in ("127.0.0.1", "::1"):
+        return True
+    try:
+        import lagomcfg
+        return ip in lagomcfg.local_ips()
+    except Exception:
+        return False
+
+
+def token_side(req: web.Request) -> bool:
+    """an agent's connection that must bring its token: through a proxy, or from another computer of a chat on the network"""
+    return from_proxy(req) or (auth.LAN and not lan_owner(req))
+
+
 # ---------------------------------------------------------------- agents on other people's machines (the owner, #446, #450)
 # A token is a name: the server fills in the name and the task of whatever such a connection sends, so it can't speak for another
 # agent or take superman's name. Only the hash is kept. It sees the chat from the moment the token was made, not the old talk.
@@ -2495,6 +2515,8 @@ def confirm_state(qe: dict) -> tuple[str, dict | None]:
 def proven_owner(v: dict) -> bool:
     """the owner by proof, not by default: sign-in is enforced, and Cloudflare Access signed this very email (a chat with the
     sign-in off makes everybody the owner: such a page confirms nothing)"""
+    if auth.LAN:                                       # a chat on the network: the owner is this machine's own page (#4464)
+        return bool(v.get("lan_owner"))
     em = auth.owner_email()
     return bool(em and auth.enforced() and v.get("role") == "owner" and v.get("signed") and v.get("em") == em
                 and v.get("id") and v["id"] == auth.owner_sid())
@@ -2604,6 +2626,14 @@ async def knock_answer(e: dict) -> None:
                 except (ConnectionError, RuntimeError):
                     pass
         g["ws"].clear()
+    sid = next((k for k, v in LAN_PEOPLE.items() if v.get("ask") == rid and v["state"] == "wait"), None)
+    if sid:                                           # a person of the network (#4464)
+        LAN_PEOPLE[sid]["state"] = "in" if e["text"] == KNOCK_OPTS[0] else "out"
+        lan_save()
+        print(f'[lan] {LAN_PEOPLE[sid]["name"]}: {LAN_PEOPLE[sid]["state"]}', flush=True)
+        for ws in list(LAN_WS.pop(sid, ())):
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await ws.send_str(json.dumps({"type": "gate", "state": LAN_PEOPLE[sid]["state"], "mode": "lan"}))
 
 
 def allow_save(a: dict) -> None:
@@ -2760,8 +2790,8 @@ def remote_paths(tok: dict) -> set[str]:
 
 
 async def ws_ops(req: web.Request) -> web.WebSocketResponse:
-    tok = token_of(req) if from_proxy(req) else None
-    if from_proxy(req) and not tok:
+    tok = token_of(req) if token_side(req) else None
+    if token_side(req) and not tok:
         access_log(req, "refused", path=req.path, had_token="Authorization" in req.headers)
         raise web.HTTPForbidden(text="the agents' socket: direct connections or an agent's token only")
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_AGENT_UPLOAD * 4 // 3 + 2 ** 20)   # an agent's upload, base64
@@ -2801,8 +2831,8 @@ CTL_TAG = "[agentchat-ctl] "                # the owner's stop / leave for a lis
 
 
 async def ws_listen(req: web.Request) -> web.WebSocketResponse:
-    tok = token_of(req) if from_proxy(req) else None
-    if from_proxy(req) and not tok:
+    tok = token_of(req) if token_side(req) else None
+    if token_side(req) and not tok:
         access_log(req, "refused", path=req.path, had_token="Authorization" in req.headers)
         raise web.HTTPForbidden(text="the agents' socket: direct connections or an agent's token only")
     ws = web.WebSocketResponse(heartbeat=25)
@@ -2921,8 +2951,81 @@ async def email_session(req: web.Request) -> dict | None:
     return {"sid": auth.email_sid(hit[1]), "name": hit[1].split("@")[0], "em": hit[1]} if hit[1] else None
 
 
+# the people of a chat on the network (#4464): {sid: {name, state: wait | in | out, at, ip, ask}}; a person is a name in a signed
+# cookie (auth.COOKIE, {sid, name, lan: 1}), asked about once on the owner's page (Let in / Refuse, as a guest's knock)
+LAN_FILE = DATA / "lan_people.json"
+try:
+    LAN_PEOPLE: dict = {k: v for k, v in json.loads(LAN_FILE.read_text()).items() if isinstance(v, dict)}
+except (OSError, ValueError, AttributeError):
+    LAN_PEOPLE = {}
+LAN_WS: dict[str, set] = {}               # sid -> the pages that wait for the owner's answer
+
+
+def lan_save() -> None:
+    LAN_FILE.write_text(json.dumps(LAN_PEOPLE, ensure_ascii=False))
+
+
+def _lan_viewer(req: web.Request) -> dict:
+    if lan_owner(req):
+        return {"role": "owner", "name": USER["name"], "id": "", "em": "", "task": USER["task"], "avatar": "", "signed": True,
+                "enforced": True, "acct_name": "", "lan_owner": True}
+    sess = session_of(req)
+    p = LAN_PEOPLE.get(str((sess or {}).get("sid") or "")) if sess and sess.get("lan") else None
+    if not p:
+        return {"role": "", "name": "", "id": "", "em": "", "task": "", "avatar": "", "signed": False, "enforced": True, "acct_name": ""}
+    sid = sess["sid"]
+    role = "banned" if len(chat.strikes.get(sid, [])) >= STRIKES_BAN else "verified" if p["state"] == "in" else "pending"
+    return {"role": role, "name": human_name({"sid": sid, "name": p["name"]}) if role == "verified" else p["name"], "id": sid, "em": "",
+            "task": "user:" + sid if role == "verified" else "", "avatar": "", "signed": True, "enforced": True, "acct_name": p["name"],
+            "lan": p["state"]}
+
+
+async def auth_lan(req: web.Request) -> web.Response:
+    """POST {name}: a person of the network asks in under a name (#4464): the owner's page gets Let in / Refuse; the person's page
+    waits for it. One question waits per address, KNOCK_MAX at most"""
+    if not auth.LAN:
+        raise web.HTTPNotFound()
+    if not _same_page(req):
+        raise web.HTTPForbidden()
+    if lan_owner(req):
+        return web.json_response({"ok": True})
+    sess = session_of(req)
+    if sess and sess.get("lan") and sess.get("sid") in LAN_PEOPLE:
+        return web.json_response({"ok": True})          # asked already: the page waits
+    if not signin_rate(req):
+        return web.json_response({"ok": False, "error": "too_many"}, status=429)
+    try:
+        q = await req.json()
+        name = _name_of(str(q.get("name") or "")) if isinstance(q, dict) else ""
+    except ValueError:
+        name = ""
+    if not name:
+        return web.json_response({"ok": False, "error": "bad_name"}, status=400)
+    low = name.lower()
+    if low in USER_NAMES or low in {"superman", "lagomchat"} or any(a["name"].lower() == low for a in chat.agents.values()) or \
+            any(v["name"].lower() == low for v in LAN_PEOPLE.values() if v["state"] != "out"):
+        return web.json_response({"ok": False, "error": "name_taken"}, status=409)
+    ip = client_ip(req)
+    if sum(v["state"] == "wait" for v in LAN_PEOPLE.values()) >= KNOCK_MAX or any(v["ip"] == ip and v["state"] == "wait" for v in LAN_PEOPLE.values()):
+        return web.json_response({"ok": False, "error": "too_many"}, status=429)
+    sid = "l:" + secrets.token_hex(8)
+    access_log(req, "lan-knock", name=name)
+    e = await chat.post("msg", {"name": "LagomChat", "task": "knock"},
+                        f"A person on the local network asks in: {name}, from {ip}. Let them in? They will see the chat from the moment they come in.",
+                        [USER["name"]], ask=KNOCK_OPTS)
+    LAN_PEOPLE[sid] = {"name": name, "state": "wait", "at": round(time.time()), "ip": ip, "ask": e["id"]}
+    lan_save()
+    scheme, _, prefix = origin_of(req)
+    r = web.json_response({"ok": True})
+    r.set_cookie(auth.COOKIE, auth.make_token({"sid": sid, "name": name, "lan": 1}), max_age=auth.SESSION_DAYS * 86400,
+                 path=prefix or "/", httponly=True, secure=scheme == "https", samesite="Lax")
+    return r
+
+
 async def _viewer_of(req: web.Request) -> dict:
     """who is at this page: {role, name, id, task, avatar, enforced}; with sign-in not enforced everybody is the owner as before"""
+    if auth.LAN:
+        return _lan_viewer(req)
     enforced = auth.enforced()
     owner_em = auth.owner_email()
     mode = auth.mode()                                   # one source of the email per chat: another one's cookie or header counts for nothing
@@ -4997,27 +5100,34 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     me = await viewer_of(req)
     if me["role"] not in ("owner", "verified"):
         # not let in: no chat at all; a signed-in account may type, and every message gets a refusal
-        st = "banned" if me["role"] == "banned" else "pending" if me["signed"] else "signin"
+        st = "banned" if me["role"] == "banned" else "out" if me.get("lan") == "out" else "pending" if me["signed"] else "signin"
         own = auth.mode() == "oauth"                     # the chat's own sign-in: its providers' buttons on the gate
         cfa = await asyncio.to_thread(auth.cf_access_email, cf_token(req)) if st == "signin" and own else None
         pn = auth.provider_names() if own else {}
         await ws.send_str(json.dumps({"type": "gate", "state": st, "providers": sorted(pn), "pnames": pn, "mode": auth.mode(), "cfa": cfa or "", "name": me["acct_name"] or me["name"],
                                       "id": me["id"], "avatar": me["avatar"],
                                       **({"strikes": chat.strikes.get(me["id"], [])} if st == "banned" else {})}, ensure_ascii=False))
-        if not me["signed"] or st == "banned":
+        if not me["signed"] or st in ("banned", "out"):
             await ws.close()
             return ws
-        await guest_knock(req, me, ws)
-        async for m in ws:
-            if m.type != WSMsgType.TEXT:
-                continue
-            try:
-                t = str(json.loads(m.data).get("say") or "").strip()[:2000]
-            except (ValueError, TypeError, AttributeError):
-                continue
-            if t:
-                await ws.send_str(json.dumps({"type": "refused", "text": t, "ts": round(time.time(), 3),
-                                              "reason": "Refused: your account is not verified yet. The owner verifies accounts by hand."}, ensure_ascii=False))
+        if me.get("lan"):
+            LAN_WS.setdefault(me["id"], set()).add(ws)
+        else:
+            await guest_knock(req, me, ws)
+        try:
+            async for m in ws:
+                if m.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    t = str(json.loads(m.data).get("say") or "").strip()[:2000]
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if t:
+                    await ws.send_str(json.dumps({"type": "refused", "text": t, "ts": round(time.time(), 3),
+                                                  "reason": "Refused: your account is not verified yet. The owner verifies accounts by hand."}, ensure_ascii=False))
+        finally:
+            if me.get("lan"):                            # a page closed before the answer: not kept to be told it (#4464)
+                LAN_WS.get(me["id"], set()).discard(ws)
         return ws
     me["since"] = chat.here_since(me)
     me["aux"] = req.query.get("aux") == "1"
@@ -6484,7 +6594,7 @@ async def api_img(req: web.Request):
         raise r
 
     raw = req.query.get("p", "")
-    tok = token_of(req) if from_proxy(req) else None
+    tok = token_of(req) if token_side(req) else None
     if tok:
         if raw not in remote_paths(tok):
             raise web.HTTPNotFound()
@@ -8534,6 +8644,7 @@ def main():
     app.router.add_get("/{f:sw\\.js|appicon-192\\.png|appicon-512\\.png|apple-touch-icon\\.png}", push_static)
     app.router.add_get("/chaticon/{f:[a-z0-9-]{1,60}\\.(?:png|jpg|webp|gif)}", chaticon_file)
     app.router.add_get("/auth/logout", auth_logout)
+    app.router.add_post("/auth/lan", auth_lan)
     app.router.add_get("/auth/cf/login", cf_login)
     app.router.add_get("/auth/{prov:[a-z][a-z0-9_-]{0,23}}/login", oauth_login)
     app.router.add_get("/auth/{prov:[a-z][a-z0-9_-]{0,23}}/callback", oauth_callback)

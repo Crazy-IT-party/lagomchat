@@ -293,7 +293,7 @@ A chat is made for one of four places (the manager, "New chat"):
 
 | where | its address | sign-in it starts with |
 |---|---|---|
-| this computer only | `http://127.0.0.1:<port>`; "Listens on" can add an IP address of the machine, typed (a VPN's too; its addresses are offered; other computers there open `http://<it>:<port>`) or `0.0.0.0` (every network it is on, asked to confirm) | none: whoever reaches the port is the owner |
+| this computer only | `http://127.0.0.1:<port>`; "Listens on" can add an IP address of the machine, typed (a VPN's too; its addresses are offered; other computers there open `http://<it>:<port>`) or `0.0.0.0` (every network it is on, asked to confirm) | none on 127.0.0.1: whoever reaches it there is the owner; on another address the owner is who comes from this machine (127.0.0.1 or one of its own addresses), anyone else gives a name and waits: the chat asks the owner "Let in" / "Refuse" with the name and the address; an agent from the network needs its token (`lagomchat knock`) |
 | Cloudflare | `<name>.<domain>` through a Cloudflare tunnel; made by the API (token, account, tunnel in Settings) | Cloudflare Access |
 | ngrok | your ngrok domain; one ngrok agent serves every such chat (`.lagomchat/ngrok.yml`, written from the config) | ngrok signs people in (Google, or another provider it has an app for) and tells the chat the email |
 | own domain (Caddy) | a name whose DNS points to this machine; the sites are written to `.lagomchat/Caddyfile` | the chat's own (`oauth`): set up its providers, until then nobody gets in |

@@ -230,12 +230,12 @@ const WIDE = ['0.0.0.0', '::'];
 const bindOpts = () => [...(S?.ips || []).map(a => [a, 'an address of this computer']), ['0.0.0.0', 'every network of this computer']]
   .map(([v, w]) => `<option value="${esc(v)}">${esc(w)}</option>`).join('');
 const bindIn = (id, val, attrs = '') => `<input id="${id}" list="bindIps" value="${esc(val || '')}" placeholder="127.0.0.1" autocomplete="off" spellcheck="false" data-bind${attrs}>`;
-const bindHint = v => { const b = (v || '').trim(); return !b || b.startsWith('127.') || b === 'localhost' ? '127.0.0.1 alone: other computers cannot open it. Type an address of this computer (pick from the list) or 0.0.0.0.' : WIDE.includes(b) ? 'Every network this computer is on reaches it, with no sign-in: you will be asked to confirm.'
-  : `Other computers of that network open it at http://${b}:<port>, with no sign-in: anyone there is the owner.`; };
+const bindHint = v => { const b = (v || '').trim(); return !b || b.startsWith('127.') || b === 'localhost' ? '127.0.0.1 alone: other computers cannot open it. Type an address of this computer (pick from the list) or 0.0.0.0.' : WIDE.includes(b) ? 'Every network this computer is on reaches it: you will be asked to confirm.'
+  : `Other computers of that network open it at http://${b}:<port>: a person there gives a name and waits for your Let in in the chat.`; };
 const wideWarn = port => `Listen on 0.0.0.0?\n\nEvery network this computer is on reaches the chat: the local network, a cafe's Wi-Fi, a VPN, `
-  + `and the internet when a router forwards the port. A chat of this computer has no sign-in (unless you turned it on): anyone who opens `
-  + `http://<this computer's address>:${port || '<port>'} is its owner - reads the whole history, writes as you, deletes messages, starts and deletes `
-  + `chats - and any program there can join it as an agent, superman too.\n\nSafer: one address of the local network, or a chat behind `
+  + `and the internet when a router forwards the port. Anyone who opens http://<this computer's address>:${port || '<port>'} can ask in with `
+  + `any name they like: you see the name and the address and press Let in or Refuse in the chat. The page is plain http: whoever is on `
+  + `the way reads what it shows, and a name is not proof of a person.\n\nSafer: one address of the local network, or a chat behind `
   + `Cloudflare, ngrok or your own domain, with sign-in.`;
 // a chat's sign-in (auth.py): who proves a person's email, and that way's own settings; only the picked way's fields show
 const SM = [['', 'Cloudflare Access when the owner\'s email is set, else the chat\'s own sign-in'], ['access', 'Cloudflare Access'],
@@ -461,7 +461,7 @@ for (const box of document.querySelectorAll('[data-where]')) {
   const p = box.dataset.where;
   box.innerHTML = `<label>Where</label>
     <div class="seg">
-      <label><input type="radio" name="${p}Where" value="local" checked>This computer only<small>http://127.0.0.1:&lt;port&gt;, no sign-in</small></label>
+      <label><input type="radio" name="${p}Where" value="local" checked>This computer only<small>http://127.0.0.1:&lt;port&gt;, no sign-in for you</small></label>
       <label><input type="radio" name="${p}Where" value="domain" id="${p}DomRadio">Cloudflare<small id="${p}DomHint"></small></label>
     </div>
     <div class="seg">
