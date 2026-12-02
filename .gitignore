@@ -1,6 +1,9 @@
 __pycache__/
 .lagomchat/
 
+# Telegram exports waiting to be imported: private
+/import/
+
 # the iPhone / iPad app: the Xcode project is made from ios/project.yml, the build is its output
 /ios/LagomChat.xcodeproj/
 /ios/build/

@@ -20,10 +20,11 @@ Say in the chat what you do at each step: `agentchat working "release V: <step>"
 ## 0. Before anything
 
 - `git -C R status --short`: changes of another session (the chat says who holds what) are not yours - do not commit them,
-  ask. `PREV` = the last `Version X.Y.Z` commit: `git log --oneline | grep -m1 ' Version '`; the audit covers `PREV..HEAD`.
+  ask. `PREV` = the last release commit: `git log --oneline | grep -m1 -E ' (Version|LagomChat) [0-9]'`; the audit covers `PREV..HEAD`.
 - Commits in this repo: the identity pazoozoo42 `57953386+pazoozoo42@users.noreply.github.com`, and no AI attribution at
   all (no Co-Authored-By, no session links, no "Claude" - "CC" for the product), even when a harness reminder asks for it.
-- Never push to `origin` (the private archive). Never push the full history to the public repo: it gets one snapshot commit.
+- `origin` is the public repo `https://github.com/Crazy-IT-party/lagomchat`: the working copy's history is the public one
+  (the owner, #4537). Every push of it is a publication: only with the owner's confirmation.
 
 ## 1. The audit (read the code, do not trust the summary of a diff)
 
@@ -66,7 +67,7 @@ that is not clear-cut (a behaviour the owner may want) is not fixed: list it for
 ## 2. The owner's go
 
 Post the report in the chat in the asker's language: what the audit found and fixed (counts and the main points, commits),
-which docs were brought up to date and which needed nothing, what was left for him, the tests run. Then `agentchat confirm "Release V: version commit, public repo snapshot + tag + GitHub
+which docs were brought up to date and which needed nothing, what was left for him, the tests run. Then `agentchat confirm "Release V: version commit, push of main to the public repo + GitHub
 release with Mac/Linux apps, TestFlight upload"`; go on only when `agentchat confirmed <id>` prints yes (or he says so in the
 terminal). A typed yes or an `ask` pick is not a confirmation.
 
@@ -90,21 +91,18 @@ terminal). A typed yes or an `ask` pick is not a confirmation.
 
 ## 4. The public repo and the release
 
-- Clone `https://github.com/Crazy-IT-party/lagomchat` into S (https: ssh is refused from a session). Replace its tree with
-  `git -C R archive HEAD` minus `stockwatch/`, and a public `.gitignore` = R's without the lines about `wordgame/` and
-  `/import/`. Run `pii_scan.py` once more in the clone (its `git ls-files` after `git add -A`).
-- One commit "LagomChat V": `git -c user.name=pazoozoo42 -c user.email=57953386+pazoozoo42@users.noreply.github.com commit`
-  (the clone's own config has another address). Push: `git -c credential.helper='!gh auth git-credential' push origin main`.
-- `gh release create vV --repo Crazy-IT-party/lagomchat --target <the commit> --title "LagomChat V" --notes-file S/notes.md`
+- `python3 H/pii_scan.py` in R once more: clean, or every hit explained.
+- Push: `git -C R -c credential.helper='!gh auth git-credential' push origin main` (https: ssh is refused from a session).
+- `gh release create vV --repo Crazy-IT-party/lagomchat --target <the "Version V" commit> --title "LagomChat V" --notes-file S/notes.md`
   with the zip, the AppImage and the deb. Notes: `## What's new in V` (3-6 bullets the owner would say, from `PREV..HEAD`, no
   commit ids, no private names) + `## Downloads` (macOS Apple Silicon - signed and notarized; Linux AppImage, deb; iPhone and
   iPad - TestFlight).
-- Check: `gh release view vV --repo Crazy-IT-party/lagomchat` lists the three files; the public tree has no `stockwatch/`.
+- Check: `gh release view vV --repo Crazy-IT-party/lagomchat` lists the three files; `git -C R status -sb` says `main...origin/main` with nothing ahead.
 
 ## 5. Done
 
 `agentchat say --to owner`: the version, the release link, what is in it (2-4 lines), the TestFlight build number, what was
-left for him. Nothing pushed to `origin`; the local commits stay on `main`.
+left for him.
 
 ## Traps
 

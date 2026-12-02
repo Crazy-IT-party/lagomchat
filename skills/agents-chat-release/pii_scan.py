@@ -1,6 +1,6 @@
 """What a public snapshot of the LagomChat repo would carry that it should not: e-mail addresses, home paths, private network
 addresses, key-like strings, and the private words of this install (its chats' names, its guests' addresses, the owner's
-address and domain, taken from .lagomchat/config.json). Run from the repo's root; reads `git ls-files` minus stockwatch/.
+address and domain, taken from .lagomchat/config.json). Run from the repo's root; reads `git ls-files`.
 
     python3 <this skill>/pii_scan.py
 
@@ -11,8 +11,7 @@ import re
 import subprocess
 import sys
 
-files = [f for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split("\n")
-         if f and not f.startswith("stockwatch/")]
+files = [f for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split("\n") if f]
 try:
     conf = json.load(open(".lagomchat/config.json"))
 except (OSError, ValueError):
