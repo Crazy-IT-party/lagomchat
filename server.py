@@ -1537,9 +1537,7 @@ class Chat:
         try:
             kf = Path.home() / ".cache/agentchat" / (f"key-{self.own_task}" + ("" if PORT == 8150 else f"@127.0.0.1_{PORT}"))
             kf.parent.mkdir(parents=True, exist_ok=True)
-            kf.touch(mode=0o600)
-            os.chmod(kf, 0o600)
-            kf.write_text(key)
+            write_private(kf, key)
         except OSError as x:
             print(f"[agent] not started: its key could not be kept ({x})", flush=True)
             return
@@ -1923,6 +1921,8 @@ class Chat:
             await asyncio.sleep(15)
             self.here_touch()
             self.own_sync()                      # the chat's own agent ended by itself, or the other superman left: another one
+            if time.time() - _HOSTS[0] > 30:     # a new address of the machine (VPN, network): not on a request's time
+                _HOSTS[:] = [time.time(), await asyncio.to_thread(hosts_now)]
             try:
                 await tokens_sweep()             # the tokens that have ended (TM-6)
             except OSError as x:                 # the file could not be written: the reaper goes on (release audit 0.19.0)
@@ -2019,7 +2019,7 @@ async def deputy_seat(task: str, q: dict) -> str:
     asks = [e for e in chat.events if e.get("deputy_ask") == task and e["kind"] == "msg"]
     for e in reversed(asks):
         st, _ = confirm_state(e)
-        if e.get("deputy_key") != rec["h"]:
+        if ask_key(e) != rec["h"]:
             break                                     # asked with another key (the keys lost, or forgotten): ask anew
         if st == "yes":
             return ""
@@ -2035,7 +2035,7 @@ async def deputy_seat(task: str, q: dict) -> str:
     where = " ".join(str(q.get(k) or "") for k in ("program", "model")).strip() or "an agent"
     text = (f"A session asks for the superman seat - the owner's deputy: history, tokens, who may in, purge. Task {task[:8]}; "
             f"it says (not checked): {where[:80]}, {str(q.get('cwd') or '?')[:120]} on {str(q.get('host') or '?')[:60]}. Let it in?")
-    e = await chat.post("msg", {"name": "lagomchat", "task": task}, text, [USER["name"]], confirm=True, deputy_ask=task, deputy_key=rec["h"])
+    e = await ask_bound(task, text, rec["h"], deputy_ask=task)
     print(f"[deputy] {task[:8]} asks for the seat: #{e['id']}", flush=True)
     return f"the superman seat is given by the owner: asked him (#{e['id']}); say hello again after his yes"
 
@@ -2831,11 +2831,19 @@ def tokens_load() -> dict:
     return d
 
 
+def write_private(path: Path, text: str) -> None:
+    """a secret's file, for this user alone (0600) and whole: written beside it and put in its place, so that a reader never
+    gets half of it (tokens, task keys, the local key, the own agent's key; one way for them all, release audit 0.19.0)"""
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)                              # an old .tmp of other rights
+    with os.fdopen(fd, "w") as o:
+        o.write(text)
+    tmp.replace(path)
+
+
 def tokens_save(d: dict) -> None:
-    tmp = TOKENS_FILE.with_suffix(".tmp")
-    tmp.touch(mode=0o600)
-    tmp.write_text(json.dumps(d, ensure_ascii=False))
-    tmp.replace(TOKENS_FILE)
+    write_private(TOKENS_FILE, json.dumps(d, ensure_ascii=False))
 
 
 def token_live(t: dict) -> bool:
@@ -2873,7 +2881,7 @@ def token_new(who: str, days: int = TOKEN_DAYS, since: int | None = None) -> tup
         return "", bad
     toks = {h: t for h, t in tokens_load().items() if t["name"].lower() != who.lower()}     # an ended one of this name goes
     new = secrets.token_urlsafe(32)
-    h = hashlib.sha256(new.encode()).hexdigest()
+    h = _sha(new)
     now = time.time()
     toks[h] = {"name": who, "task": "remote-" + h[:24], "since": chat.next_id if since is None else since, "at": now,
                "exp": round(now + days * 86400)}
@@ -3091,7 +3099,7 @@ def token_of(req: web.Request) -> dict | None:
     h = req.headers.get("Authorization", "")
     if not h.startswith("Bearer "):
         return None
-    t = tokens_load().get(hashlib.sha256(h[7:].strip().encode()).hexdigest())
+    t = tokens_load().get(_sha(h[7:].strip()))
     if not t or not token_live(t):                # one that has ended is no token (TM-6)
         return None
     token_used(t, client_ip(req))
@@ -3133,6 +3141,7 @@ def remote_paths(tok: dict) -> set[str]:
 # chat's own OS user can read, which the command finds by the port; (3) a task's hello gets a key of its own, and every later
 # op or listener of that task must bring it: the name and the deputy's rights follow the session that joined, not a claim.
 LOCAL_KEY_DIR = Path.home() / ".config" / "lagomchat" / "local"      # <port>: the local key, for the command on this machine
+ASK_KEYS_FILE = DATA / "ask_keys.json"                               # the owner's questions that a key binds: message id -> its hash
 TASK_KEYS_FILE = DATA / "task_keys.json"                             # task -> sha256 of its key
 OPEN_OPS = ("who", "log")                                            # read only, no task: the local key is enough
 
@@ -3145,17 +3154,11 @@ def _local_key() -> str:
         k = ""
     if len(k) < 32:
         k = secrets.token_urlsafe(32)
-        f.touch(mode=0o600)
-        f.write_text(k)
+        write_private(f, k)
     try:
         LOCAL_KEY_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(LOCAL_KEY_DIR, 0o700)
-        p = LOCAL_KEY_DIR / str(PORT)
-        tmp = p.with_suffix(".tmp")
-        tmp.touch(mode=0o600)
-        os.chmod(tmp, 0o600)
-        tmp.write_text(k)
-        tmp.replace(p)
+        write_private(LOCAL_KEY_DIR / str(PORT), k)
     except OSError as x:
         print(f"[agents] the local key not written for the command: {x}", flush=True)
     return k
@@ -3186,10 +3189,31 @@ TASK_KEYS = _task_keys()
 def _task_keys_save() -> None:
     for t in [t for t, v in TASK_KEYS.items() if time.time() - v["t"] > TASK_KEY_KEEP]:
         del TASK_KEYS[t]
-    tmp = TASK_KEYS_FILE.with_suffix(".tmp")
-    tmp.touch(mode=0o600)
-    tmp.write_text(json.dumps(TASK_KEYS))
-    tmp.replace(TASK_KEYS_FILE)
+    write_private(TASK_KEYS_FILE, json.dumps(TASK_KEYS))
+
+
+def _ask_keys() -> dict:
+    try:
+        return {int(k): str(v) for k, v in json.loads(ASK_KEYS_FILE.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+# the key a seat's or a lost key's question is bound to: kept beside the log, not in it - the log goes to the page, the search
+# and every export (release audit 0.19.0; a question of before it has it in the log as deputy_key)
+ASK_KEYS = _ask_keys()
+
+
+def ask_key(e: dict) -> str:
+    return ASK_KEYS.get(e["id"]) or str(e.get("deputy_key") or "")
+
+
+async def ask_bound(task: str, text: str, h: str, **mark) -> dict:
+    """the owner's Confirm / Refuse on a question bound to the key of hash `h`"""
+    e = await chat.post("msg", {"name": "lagomchat", "task": task}, text, [USER["name"]], confirm=True, **mark)
+    ASK_KEYS[e["id"]] = h                             # a few a day at most: one question at a time
+    write_private(ASK_KEYS_FILE, json.dumps(ASK_KEYS))
+    return e
 
 
 def _sha(s: str) -> str:
@@ -3209,7 +3233,12 @@ def _own_hosts() -> set[str]:
     return names
 
 
-_HOSTS: list = [0.0, set()]
+_HOSTS: list = [0.0, set()]                         # [when, the names]: made again by the reaper, off the event loop
+
+
+def hosts_now() -> set[str]:
+    """this machine's names and addresses (ifconfig: a command, up to 5 s) and the chat's domains, for own_host"""
+    return _own_hosts() | {"@" + d for d in _chat_domains()}
 
 
 def _chat_domains() -> set[str]:
@@ -3235,8 +3264,8 @@ def own_host(req: web.Request) -> bool:
     browser, so the Origin check misses it, and its fetch may add any proxy header. A request straight to this server names
     this machine in its Host; one with a proxy's headers, on a chat whose sign-in is not enforced (where coming in is being
     the owner), names the chat's published host or a domain of the config"""
-    if time.time() - _HOSTS[0] > 30:
-        _HOSTS[:] = [time.time(), _own_hosts() | {"@" + d for d in _chat_domains()}]
+    if not _HOSTS[0]:                                 # the first request only; then the reaper keeps them (release audit 0.19.0)
+        _HOSTS[:] = [time.time(), hosts_now()]
     names = _HOSTS[1]
     if not from_proxy(req):
         return _bare(req.host) in names
@@ -3337,7 +3366,7 @@ async def task_key_reset(q: dict, bad: str) -> str | None:
         return bad + ("" if not rec else " (get the command anew: it asks the owner to let a session that lost its key back in)")
     h = _sha(key)
     # its own question: asked with this very key (another client's question for the code is not its), its yes not used yet
-    mine = [e for e in chat.events if e.get("key_reset") == t and e.get("reset_key") == h and e["kind"] == "msg" and e["id"] > rec.get("r", 0)]
+    mine = [e for e in chat.events if e.get("key_reset") == t and ask_key(e) == h and e["kind"] == "msg" and e["id"] > rec.get("r", 0)]
     for e in mine[-1:]:
         st, _ = confirm_state(e)
         if st == "yes":
@@ -3357,7 +3386,7 @@ async def task_key_reset(q: dict, bad: str) -> str | None:
     where = " ".join(str(q.get(k) or "") for k in ("program", "model")).strip() or "an agent"
     text = (f"A session lost the key of its task {t[:8]} and asks for a new one; {now}. It says (not checked): "
             f"{str(q.get('name') or '?')[:40]}, {where[:80]}, {str(q.get('cwd') or '?')[:120]} on {str(q.get('host') or '?')[:60]}. Give it?")
-    e = await chat.post("msg", {"name": "lagomchat", "task": t}, text, [USER["name"]], confirm=True, key_reset=t, reset_key=h)
+    e = await ask_bound(t, text, h, key_reset=t)
     print(f"[agents] {t[:8]} lost its key, the owner is asked: #{e['id']}", flush=True)
     return f"the task {t[:8]} lost its key: asked the owner (#{e['id']}); say hello again after his yes"
 
@@ -4245,12 +4274,13 @@ async def api_pr(req: web.Request) -> web.Response:
     """a pull request named in a message (the owner, #1091): its card, through gh with the chat machine's GitHub sign-in -
     so only for the verified ones on the page; kept a minute"""
     v = await need_viewer(req)
-    repo, n = req.query.get("r", ""), req.query.get("n", "")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or not n.isdigit() or len(n) > 8 or not GH:
+    ref = _pr_ref(req)
+    if not ref or not GH:
         return web.json_response({"ok": False, "error": "bad_request" if GH else "no_gh"})
+    repo, n = ref
     if not pr_allowed(v, repo):
         return web.json_response({"ok": False, "error": "not_found"})
-    key = f"{repo}#{int(n)}"
+    key = f"{repo}#{n}"
     hit = _PR_CACHE.get(key)
     if hit and time.time() - hit[0] < 60:
         return web.json_response(hit[1])
