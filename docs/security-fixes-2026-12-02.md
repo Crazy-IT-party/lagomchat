@@ -70,6 +70,15 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 - `renew` issues a new secret; the old one stops working.
 - Tokens from before expiry existed get an end too.
 
+## Found by the release audit of 0.19.0
+
+- A sandboxed helper could read every task's key file (superman's too) in `~/.cache/agentchat`: a confined helper now keeps its files in a folder of its own (`LAGOMCHAT_CACHE`) and may read only that one and this chat's local key.
+- Names in fullwidth or mathematical letters (`ｏｗｎｅｒ`) passed the two-alphabets check: names that NFKC changes are refused.
+- PR guides and line comments were broadcast to every page: now only to those who may see the repo (TM-4).
+- The chat's own agent started even when its key could not be written (the seat open to the first hello under its code): now it is not started.
+- Line breaks other than `\n` (`\r`, `\u2028`) in a message could start a line that looks like another sender's: every line break is indented.
+- A confined helper can no longer run in a permission mode that decides alone; Cursor's helper gets no MCP servers.
+
 ## Also
 
 - Refusals are logged at most once a minute per kind, 30 a minute at most (no log flooding).
