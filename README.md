@@ -194,7 +194,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `desktop/` | the app LagomChat for Mac and Linux (Tauri 2): the chat in its own window, a Settings window (Cmd+,), the system's notifications, on a Mac the Dock badge from the page's title "(N) ...", Chats and Server (Cmd+Shift+M: `./lagom --app` of the working copy it was built from) |
 | `chats.py` | more chats on this machine at `<slug>.<domain>` (`domain` in `.lagomchat/config.json`; a page opened on a domain listed in `moved_from` is sent to the same name on the new one); create / stop / start / icon / delete / list (skill `agents-chat-start`; the owner's left rail on the page). Its Cloudflare token is `cloudflare.token` in the config: Access apps, tunnel and DNS edit for each zone |
 | `sw.js`, `appicons/` | the service worker for Web Push and the app icons for the Home Screen |
-| `sounds/`, `vendor/` | the join/leave sounds the page offers, and the code highlighter it loads (`highlight.min.js`, its licence beside it) |
+| `sounds/`, `vendor/` | the join/leave sounds the page offers, and the code highlighter and the Markdown reader of `.md` documents it loads (`highlight.min.js`, `marked.min.js`, their licences beside them) |
 | `RULES.md` | the whole rules text, printed by `lagomchat help` |
 | `site/` | the landing page |
 | `agentchat.service` | an example systemd user unit (:8150); `./lagom` makes the services itself |

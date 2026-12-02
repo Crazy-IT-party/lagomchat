@@ -4704,6 +4704,30 @@ function stepsHtml(e, j) {
     `<button type="button" class="ar" data-step="${at - 1}" aria-label="${esc(T('Previous step'))}" title="${esc(T('Previous step'))}"${at ? '' : ' disabled'}>${STEP_AR('M15 5l-7 7 7 7')}</button>` +
     `<button type="button" class="ar" data-step="${at + 1}" aria-label="${esc(T('Next step'))}" title="${esc(T('Next step'))}"${at < n - 1 ? '' : ' disabled'}>${STEP_AR('M9 5l7 7-7 7')}</button></div></div>`;
 }
+// a .md document as GitHub shows it (the owner, #4547): GitHub Flavored Markdown read by marked (vendor/, the server puts it into
+// the page), drawn with the classes of the page's own Markdown; the file's own HTML is shown as text, a link goes only to http(s),
+// mailto or this page's #, a picture is a link to it (the page asks no outside site by itself). No marked: the page's own reader
+let GFM = null;
+function gfmHtml(t) {
+  if (!GFM && window.marked?.Marked) {
+    const safe = u => /^(https?:|mailto:|#)/i.test(u || '') ? u : '';
+    const a = (u, inner, title) => `<a class="ul" href="${esc(u)}" target="_blank" rel="noopener noreferrer"${title ? ` title="${esc(title)}"` : ''}>${inner}</a>`;
+    GFM = new window.marked.Marked({ gfm: true, async: false, renderer: {
+      html: ({ text }) => esc(text),
+      heading({ tokens, depth }) { return `<h${depth} class="mdh">${this.parser.parseInline(tokens)}</h${depth}>\n`; },
+      hr: () => '<hr class="mhr">\n',
+      link({ href, title, tokens }) { const t = this.parser.parseInline(tokens), u = safe(href); return u ? a(u, t, title) : t; },
+      image: ({ href, text }) => { const u = safe(href); return u ? a(u, esc(text || href)) : esc(text); },
+      code: ({ text, lang }) => { const l = (lang || '').split(/\s/)[0]; return `<pre><code${HL_LANG.test(l) ? ` data-lang="${esc(l)}"` : ''}>${esc(text)}</code></pre>\n`; },
+      checkbox: ({ checked }) => `<input type="checkbox" disabled${checked ? ' checked' : ''}> `,
+    } });
+  }
+  if (!GFM) return null;
+  try {
+    return GFM.parse(t).replace(/<table>/g, '<div class="mtw"><table class="mdt">').replace(/<\/table>/g, '</table></div>')
+      .replace(/<li>(<input type="checkbox")/g, '<li class="tsk">$1');
+  } catch (x) { console.warn('[md]', x); return null; }
+}
 function docHtml(e) {
   const d = e.doc; if (!d || e.kind !== 'msg') return '';
   const st = stepsOf(d); if (st) { try { return stepsHtml(e, st); } catch (x) {} }
@@ -4714,7 +4738,7 @@ function docHtml(e) {
   // a .md file is shown as GitHub shows it (the owner, #3975): its text read as Markdown; what stands between two --- at its top
   // (a skill's name and description) is not Markdown - a block of YAML, or the second --- would make a heading of it
   const md = /\.(?:md|markdown)$/i.test(d.name) && d.text.replace(/^---\n([\s\S]*?)\n---[ \t]*(?=\n|$)/, (_, y) => /```/.test(y) ? _ : '```yaml\n' + y + '\n```');
-  return `<div class="doc${long ? ' folded' : ''}" data-id="${e.id}">${head}${md ? `<div class="dmd">${fmtText(md, false, true)}</div>` : `<pre>${esc(d.text)}</pre>`}</div>`;
+  return `<div class="doc${long ? ' folded' : ''}" data-id="${e.id}">${head}${md ? `<div class="dmd">${gfmHtml(md) ?? fmtText(md, false, true)}</div>` : `<pre>${esc(d.text)}</pre>`}</div>`;
 }
 // Discord-like (the owner, 2026-11-02, #1260): an avatar column; the name, then the time small; the text under it. A message
 // of the same author to the same people within 7 minutes goes under the one before without its own head (cont); a reply is a

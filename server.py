@@ -7554,13 +7554,15 @@ async def page(_req):
         .replace(f"<h1>{DEFAULT_TITLE}</h1>", f"<h1>{t}</h1>", 1)
     # the chats' domains from the settings (#1981), before the page's own scripts read them
     body = body.replace("<head>", "<head><script>window.AC_DOMAINS=" + json.dumps(settings()).replace("<", "\\u003c") + f";window.AC_BUILT={built_at():.0f};window.AC_PORT={PORT};window.AC_LAN={int(auth.LAN)};window.AC_VER=" + json.dumps(app_version()) + "</script>", 1)
-    # highlight.js inside the page (the owner, #564): a request of its own for the file may not get through a proxy's sign-in
-    try:
-        hl = (HERE / "vendor" / "highlight.min.js").read_text()
-        head, tail = body.rsplit("</body>", 1)
-        body = f"{head}<script>{hl}</script></body>{tail}"
-    except (OSError, ValueError):
-        pass                                              # no library or no </body>: plain code blocks
+    # highlight.js inside the page (the owner, #564): a request of its own for the file may not get through a proxy's sign-in;
+    # marked so too, the reader of a .md document as GitHub reads it (the owner, #4547)
+    for lib in ("highlight.min.js", "marked.min.js"):
+        try:
+            js = (HERE / "vendor" / lib).read_text()
+            head, tail = body.rsplit("</body>", 1)
+            body = f"{head}<script>{js}</script></body>{tail}"
+        except (OSError, ValueError):
+            pass                                          # no library or no </body>: plain code blocks, the page's own Markdown
     # going between chats (the owner, #2440): the page is ~1 MB; the browser keeps it and asks with its tag, the same page is a
     # 304 with no body, a new one comes compressed
     # measured (#3252): through Cloudflare the tag did not come back and the whole page was sent at every visit (a proxy that
