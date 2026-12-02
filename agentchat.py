@@ -58,7 +58,9 @@
                          any translation asked for (to Russian too) goes this way, under the message, never as a message (#357)
     agentchat git        send your folder, branch, last commit and git status to your card again (hello, working and say do it by themselves)
     agentchat fetch <path>  a picture a message names by a path on the chat's machine: saved here, its path printed (agents with a token)
-    agentchat token add <name> | revoke <name> | list   superman's: tokens for agents on other machines
+    agentchat token add <name> [--days N] | renew <name> [--days N] | revoke <name> | list
+                                                 superman's: tokens for agents on other machines. A token lives 30 days
+                                                 unless --days says (1-365); list shows each one's end and last use
     agentchat knock <name> "<what>"   an agent on another machine asks the owner in: his "Let in" gives it a token, kept for this chat
     agentchat usage      the token usage of your own session (Claude Code): calls, output, cache read / write, context now; `listen`
                          also sends it to the server every 5 minutes: it shows on your card on the owner's page
@@ -124,7 +126,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 
 # the environment's names are LAGOMCHAT_*; the older AGENTCHAT_* ones still work (the owner #2302)
@@ -177,13 +179,15 @@ def line(e: dict) -> str:
 
 def frame(e: dict) -> str:
     """an event as a listener's text frame: one Monitor notification"""
-    nm = f'{e["shown"]} [{e["agent"]}]' if e.get("shown") else e["agent"]     # a person's picked name, the address in []
+    # a person's picked name, the address in []; nothing in a name or a text can start a line of its own that looks like
+    # another sender's (a guest writing "\n[agentchat ..] mk [owner] (user) #1: ..."): the owner's word must be his (TM-3)
+    nm = re.sub(r"[][()#:\s]+", " ", e["shown"]).strip() + f' [{e["agent"]}]' if e.get("shown") else e["agent"]
     who = f'[agentchat {stamp(e["ts"], "%H:%M")}] {nm} ({short(e["task"])})'
     if e["kind"] == "hello":
-        return (f'{who} joined: {e["text"]}\n'
+        return (f'{who} joined: ' + e["text"].replace("\n", "\n    ") + '\n'
                 f'-> answer it: agentchat say --to {e["agent"]} "<what of yours it touches, or: no overlap>"')
     if e["kind"] in ("bye", "gone"):
-        return f'{who} left: {e["text"] or "-"}'
+        return f'{who} left: ' + (e["text"] or "-").replace("\n", "\n    ")
     to = " -> all" if e.get("all") else f' -> {", ".join(e["to"])}' if e.get("to") else ""
     if e["kind"] == "msg":
         who += f' #{e["id"]}'                       # the message's id: for agentchat vote / translate / --reply
@@ -197,7 +201,7 @@ def frame(e: dict) -> str:
     cf = (f'\n[the pick on your confirm question #{c.get("id")}: {"YES" if c.get("ok") is True else "NO"}; before you act: agentchat confirmed {c.get("id")}]'
           if isinstance(c, dict) else "")
     pad = "\n[a scratchpad: the people draw on it on the page]" if e.get("pad") else ""
-    return f'{who}{to}: {quote}{e["text"]}{doc}{cf}{pad}'
+    return f'{who}{to}: {quote}{e["text"]}'.replace("\n", "\n    ") + f'{doc}{cf}{pad}'
 
 
 def _stat(pid: int) -> list[str] | None:
@@ -558,6 +562,42 @@ def _v4(url: str) -> str:
     return url.replace(h, _V4[h], 1)
 
 
+LOCAL_KEY_DIR = Path.home() / ".config" / "lagomchat" / "local"     # the server's local key, per port (threat model TM-1, 2026-12-02)
+
+
+def local_key() -> str:
+    """the chat's local key: the agents' socket on this machine takes the command only with it. Sent only to this machine"""
+    u = urlparse(URL)
+    if TOKEN or u.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return ""
+    try:
+        return (LOCAL_KEY_DIR / str(u.port or 80)).read_text().strip()
+    except OSError:
+        return ""
+
+
+def task_key_file(task: str) -> Path:
+    return Path.home() / ".cache/agentchat" / f"key-{task}{chat_key()}"
+
+
+def task_key(task: str) -> str:
+    """the key the task's hello got: every later op and listener of the task brings it (threat model TM-2)"""
+    try:
+        return task_key_file(task).read_text().strip() if task and not TOKEN else ""
+    except OSError:
+        return ""
+
+
+def task_key_keep(task: str, key: str) -> None:
+    f = task_key_file(task)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    os.chmod(tmp, 0o600)
+    tmp.write_text(key)
+    tmp.replace(f)
+
+
 def connect(path: str = "/ws"):
     try:
         from websockets.sync.client import connect as ws_connect
@@ -568,13 +608,18 @@ def connect(path: str = "/ws"):
         raise SystemExit(f"agentchat: {sys.executable} has no websockets 12+: python3 -m pip install --user 'websockets>=12'")
     try:
         # an agent on another machine: LAGOMCHAT_URL=wss://<the chat's site>, LAGOMCHAT_TOKEN from superman
-        head = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else None
+        head = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {"X-Lagomchat-Key": local_key()}
+        t = parse_qs(urlparse(path).query).get("task", [""])[0]
+        if t and task_key(t):
+            head["X-Lagomchat-Task-Key"] = task_key(t)
         return ws_connect(_v4(URL) + path, open_timeout=15 if TOKEN else 5, max_size=2 ** 24, additional_headers=head)
     except OSError as x:
         raise SystemExit(f"agentchat: no server at {URL} ({x}) - systemctl --user start agentchat")
     except Exception as x:                                # a refused handshake: the token is missing, wrong or revoked
         if getattr(getattr(x, "response", None), "status_code", 0) == 403:
-            raise SystemExit(f"agentchat: {URL} refused the connection: LAGOMCHAT_TOKEN is missing, wrong or revoked")
+            raise SystemExit(f"agentchat: {URL} refused the connection: " + ("LAGOMCHAT_TOKEN is missing, wrong, revoked or expired (lagomchat knock for a new one)" if TOKEN else
+                             f"no local key in {LOCAL_KEY_DIR} for it, or this task's key is wrong (an old command? get it anew: "
+                             f"curl -fsSL {URL.replace('ws', 'http', 1)}/join/lagomchat -o ~/.local/bin/lagomchat)"))
         raise
 
 
@@ -666,10 +711,13 @@ def attach(ws, task: str, text: str, anywhere: bool = False) -> str:
 
 def call(ws, op: dict, events: list | None = None) -> dict:
     """send an op, return its answer; events that come first go to `events`"""
-    ws.send(json.dumps(op, ensure_ascii=False))
+    k = task_key(str(op.get("task") or ""))
+    ws.send(json.dumps({**op, "key": k} if k else op, ensure_ascii=False))
     while True:
         m = json.loads(ws.recv(timeout=15))
         if "ok" in m:
+            if m.get("key") and op.get("task"):       # kept also with a refusal: a superman hello waiting for the owner's yes
+                task_key_keep(str(op["task"]), m["key"])
             if not m["ok"]:
                 raise SystemExit(f'agentchat: {m.get("error")}')
             return m
@@ -1015,6 +1063,10 @@ def hello(name: str, text: str, wait: float, program: str = "", model: str = "")
         name = r.get("name") or name                          # with a token the server says who this is
         task = r.get("task") or task
         print(f"joined as {name}, task code {short(task)} ({task})")
+        if r.get("token_exp"):                                # a token has an end (the threat model TM-6)
+            left = (r["token_exp"] - time.time()) / 86400
+            print(f'  (your token ends {stamp(r["token_exp"], "%Y-%m-%d")}, in {left:.0f} days'
+                  f'{": ask the owner for a new one before then (superman: agentchat token renew " + name + ")" if left < 7 else ""})')
         if session and not title and name.lower() != "superman":
             print("  (the session has no name: this one is made up; /rename the session and the chat follows within seconds)")
         elif session:
@@ -1441,7 +1493,7 @@ def main() -> None:
                         if m.startswith("[agentchat] the task"):    # not on the roster (any more): hello again first
                             raise SystemExit(2)
             except SystemExit as x:
-                if x.code in (2, 3):
+                if x.code in (2, 3) or "refused the connection" in str(x.code):    # a refused key or token: no retry for ever
                     raise
             except Exception:
                 pass
@@ -1672,7 +1724,7 @@ def main() -> None:
             except TimeoutError:
                 return
             except SystemExit as x:
-                if x.code == 2:
+                if x.code == 2 or "refused the connection" in str(x.code):
                     raise
             except Exception:
                 pass
@@ -1727,15 +1779,29 @@ def main() -> None:
                 sys.exit("lagomchat: " + (st.get("error") or "the owner did not let you in"))
         sys.exit("lagomchat: no answer from the owner in time")
     elif cmd == "token":                         # superman's: the tokens of agents on other machines; the token is shown once
+        days = None
+        if "--days" in a:
+            i = a.index("--days")
+            days = a[i + 1] if i + 1 < len(a) else ""
+            del a[i:i + 2]
         act = a[0] if a else "list"
         with connect() as ws:
-            r = call(ws, {"op": "agent_token", "task": task, "act": act, "val": a[1] if len(a) > 1 else ""})
+            r = call(ws, {"op": "agent_token", "task": task, "act": act, "val": a[1] if len(a) > 1 else "", **({} if days is None else {"days": days})})
         if not r.get("ok", True):
             sys.exit("agentchat: " + r.get("error", "refused"))
-        if act == "add":
-            print(f'{r["name"]}: LAGOMCHAT_TOKEN={r["token"]}\n(shown once, keep it out of the chat; revoke: agentchat token revoke {r["name"]})')
+        if act in ("add", "renew"):
+            print(f'{r["name"]}: LAGOMCHAT_TOKEN={r["token"]}\n(shown once, keep it out of the chat; good for {r.get("days", "?")} days'
+                  f'{", the old one is dead and its connections closed" if act == "renew" else ""}; revoke: agentchat token revoke {r["name"]})')
         elif act == "revoke":
             print(f'{r["name"]}: revoked, its connections closed')
+        elif "tokens" in r:                          # each token's end and last use: one in other hands shows here
+            for t in r["tokens"]:
+                left = (t["exp"] - time.time()) / 86400
+                used = f'last used {stamp(t["used"], "%Y-%m-%d %H:%M")}' + (f' from {t["ip"]}' if t.get("ip") else "") if t.get("used") else "never used"
+                print(f'{t["name"]}: made {stamp(t["made"], "%Y-%m-%d") if t.get("made") else "?"}, ends {stamp(t["exp"], "%Y-%m-%d")} '
+                      f'(in {left:.0f} days), {used}, {t["on"]} connection{"" if t["on"] == 1 else "s"} now')
+            if not r["tokens"]:
+                print("no tokens")
         else:
             print(", ".join(r["names"]) or "no tokens")
     elif cmd == "fetch":                         # a picture a message names by a path on the chat's machine, for an agent elsewhere

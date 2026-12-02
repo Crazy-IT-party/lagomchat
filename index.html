@@ -1964,7 +1964,7 @@
     <div class="typing" id="typing" hidden></div>
     <div class="rp" id="reply" hidden></div>
     <div class="att" id="att" hidden></div>
-    <div id="msg" class="empty" dir="auto" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Message" spellcheck="false" data-ph="Your message here"></div>
+    <div id="msg" class="empty" dir="auto" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Message" spellcheck="false" data-ph="Your message: everyone in the chat sees it"></div>
     <div id="mention" hidden></div>
     <button class="clip" id="stkBtn" type="button" title="Stickers and GIFs" aria-label="Stickers and GIFs" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v12A2.5 2.5 0 0 0 6 20.5h7.5z"/><path d="M13.5 20.5v-4.5a2.5 2.5 0 0 1 2.5-2.5h4.5"/><path d="M8.5 9.5h.01M14.5 9.5h.01"/></svg></button>
     <button class="clip" id="padBtn" type="button" title="Scratchpad" aria-label="Scratchpad"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 15c1.6-3.2 3.2-4.6 4.4-3.6s-1.4 3.6.2 4.1 3.2-3.1 5.4-5"/></svg></button>
@@ -2069,7 +2069,7 @@ const I18N_ROWS = [
   ['Left of the text', 'Слева от текста', 'Vlevo od textu', 'Links vom Text', 'Ліворуч від тексту', 'Злева ад тэксту', 'A la izquierda del texto', 'Till vänster om texten'],
   ['Right of the text', 'Справа от текста', 'Vpravo od textu', 'Rechts vom Text', 'Праворуч від тексту', 'Справа ад тэксту', 'A la derecha del texto', 'Till höger om texten'],
   ['The buttons by the message box can also be dragged into another order', 'Кнопки у поля сообщения можно ещё и перетаскивать в другом порядке', 'Tlačítka u pole zprávy lze také přetáhnout do jiného pořadí', 'Die Tasten am Nachrichtenfeld lassen sich auch in eine andere Reihenfolge ziehen', 'Кнопки біля поля повідомлення можна ще й перетягувати в іншому порядку', 'Кнопкі каля поля паведамлення можна яшчэ і перацягваць у іншым парадку', 'Los botones junto al campo de mensaje también se pueden arrastrar a otro orden', 'Knapparna vid meddelandefältet kan också dras till en annan ordning'],
-  ['Your message here', 'Ваше сообщение', 'Vaše zpráva', 'Deine Nachricht', 'Ваше повідомлення', 'Ваша паведамленне', 'Tu mensaje aquí', 'Ditt meddelande här'],
+  ['Your message: everyone in the chat sees it', 'Ваше сообщение: его видят все в чате', 'Vaše zpráva: uvidí ji všichni v chatu', 'Deine Nachricht: alle im Chat sehen sie', 'Ваше повідомлення: його бачать усі в чаті', 'Ваша паведамленне: яго бачаць усе ў чаце', 'Tu mensaje: lo ven todos en el chat', 'Ditt meddelande: alla i chatten ser det'],
   ['Edit this message', 'Изменить это сообщение', 'Upravit tuto zprávu', 'Diese Nachricht bearbeiten', 'Змінити це повідомлення', 'Змяніць гэта паведамленне', 'Editar este mensaje', 'Redigera det här meddelandet'],
   ['Editing the message', 'Изменение сообщения', 'Úprava zprávy', 'Nachricht bearbeiten', 'Зміна повідомлення', 'Змена паведамлення', 'Editando el mensaje', 'Redigerar meddelandet'],
   ['Cancel the editing', 'Отменить изменение', 'Zrušit úpravu', 'Bearbeiten abbrechen', 'Скасувати зміну', 'Скасаваць змену', 'Cancelar la edición', 'Avbryt redigeringen'],
@@ -8781,7 +8781,7 @@ addEventListener('keydown', e => {
   e.preventDefault(); e.stopPropagation();
   location.href = list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length].url;
 }, true);
-function paintHint() { $('#msg').dataset.ph = matchMedia('(max-width: 52rem)').matches ? T('Message') : T('Your message here'); }   // the owner, #2884: no list of what the box can do
+function paintHint() { $('#msg').dataset.ph = matchMedia('(max-width: 52rem)').matches ? T('Message') : T('Your message: everyone in the chat sees it'); }   // the owner, #2884: no list of what the box can do; who sees it, yes (threat model TM-5): @name and a reply only call, they hide nothing
 function applyEnter(v) { store('ac_enter', v); paintAcct(); paintHint(); }
 $('#acctMenu').addEventListener('click', e => {
   // the menu's own buttons only: a bare [data-theme] climbed to <html data-theme>, so every click re-drew the menu and the

@@ -18,6 +18,9 @@ at / - e.g. https://<slug>.<your domain> through a Cloudflare tunnel).
     /ws          the CLI: JSON ops hello, say, bye, inbox, who, log -> {ok, ...}; after a hello the socket also gets
                  {event} frames (the answers the hello waits for)
     /listen      ?task=<code or its first 8>: text frames for that agent, read only
+                 Both: no browser page (Origin), on this machine only with the chat's local key (X-Lagomchat-Key, the file
+                 ~/.config/lagomchat/local/<port>), elsewhere with an agent's token; a task's ops and listener bring the key its
+                 hello got (the op's "key", X-Lagomchat-Task-Key) - threat model TM-1, TM-2 (2026-12-02)
     /watch       the page's feed: {type: init, agents, events, acks}, then {type: event}, {type: agents} and {type: ack}
                  (an agent's listener got the owner's message id), {type: vote} / {type: del} (his thumb and his delete on an agent's
                  message: the points, the cancel); the page
@@ -91,6 +94,13 @@ PEOPLE_IDLE_HIDE = float(os.environ.get("LAGOMCHAT_IDLE_HIDE", "1800"))   # Away
 DATA = Path(os.environ.get("LAGOMCHAT_DATA", Path.home() / ".local/share/agentchat"))
 HOST = socket.gethostname()
 NAME = re.compile(r"^[\w.-]{1,32}$")
+TASK_RE = re.compile(r"[A-Za-z0-9._-]{4,100}")      # an agent's task code (a session id, <program>-<pid>, LAGOMCHAT_TASK)
+
+
+def mixed_script(name: str) -> bool:
+    """letters of two alphabets in one name: 'оwner' with a Cyrillic о passes for the owner on a listener's line (#4607)"""
+    sc = {unicodedata.name(ch, "?").split()[0] for ch in name if ch.isalpha()}
+    return len(sc) > 1
 PNAME = re.compile(r"^[\w.-]{1,32}(#[0-9a-f]{4})?$")   # a person's name: with the tag of one whose name another account shares (#2897)
 USER = {"name": "owner", "task": "user"}   # the person at the page: not an agent, never on the roster
 RATER = {"id": "owner", "name": "owner"}   # the owner as a rater (kept with every vote); a verified person rates as {id: account id, name}
@@ -1520,6 +1530,13 @@ class Chat:
 
     async def own_run(self, c: dict) -> None:
         self.own_task = str(uuid.uuid4())
+        # its task code shows in `ps` (its argv, claude's --session-id): its key is made here and put where its command looks,
+        # so a process that read the code and said hello first is not the deputy (giggly-gopher #4607)
+        with contextlib.suppress(OSError):
+            kf = Path.home() / ".cache/agentchat" / (f"key-{self.own_task}" + ("" if PORT == 8150 else f"@127.0.0.1_{PORT}"))
+            kf.parent.mkdir(parents=True, exist_ok=True)
+            kf.touch(mode=0o600)
+            kf.write_text(task_key_issue(self.own_task))
         argv = [sys.executable, str(HERE / "autoagent.py"), "--url", f"ws://127.0.0.1:{PORT}", "--session", self.own_task,
                 "--cwd", str(c.get("cwd") or HERE)]   # in the working copy unless told: where the owner's sessions work
         if c.get("program") in AGENT_PROGRAMS:
@@ -1898,6 +1915,7 @@ class Chat:
             await asyncio.sleep(15)
             self.here_touch()
             self.own_sync()                      # the chat's own agent ended by itself, or the other superman left: another one
+            await tokens_sweep()                 # the tokens that have ended (TM-6)
             now = time.time()
             for a in list(self.agents.values()):
                 why = None
@@ -1965,6 +1983,8 @@ def name_error(name: str, task: str) -> str:
         return f"the name {name!r} is the person at the page: pick another"
     if not NAME.match(name):
         return f"name {name!r}: 1-32 letters, digits, '.', '_', '-'"
+    if mixed_script(name):
+        return f"name {name!r}: the letters of one alphabet, not two"
     other = next((a for a in chat.agents.values() if a["name"] == name and a["task"] != task), None)
     if other and name.lower() in DEPUTY:
         return (f"{name} is the owner's deputy and there is one already (task {other['task'][:8]}): "
@@ -1974,6 +1994,37 @@ def name_error(name: str, task: str) -> str:
     if name.lower() in DEPUTY and name != "superman":
         return "the deputy's name is spelled superman"
     return ""
+
+
+async def deputy_seat(task: str, q: dict) -> str:
+    """the superman seat (threat model TM-2, the owner #4598): the chat's own agent (the one its server started) takes it at
+    once; any other session only on the owner's yes - his page gets Confirm / Refuse (the confirm questions' way: his signed-in
+    page alone picks), and the yes counts for the task's key it was asked with. Returns why not yet, or "" """
+    rec = TASK_KEYS.get(task)
+    if not (rec and secrets.compare_digest(rec["h"], _sha(str(q.get("key") or "")))):
+        return "DEPUTY_KEY"                           # its key first: a yes counts for the key it was asked with alone
+    asks = [e for e in chat.events if e.get("deputy_ask") == task and e["kind"] == "msg"]
+    for e in reversed(asks):
+        st, _ = confirm_state(e)
+        if e.get("deputy_key") != rec["h"]:
+            break                                     # asked with another key (the keys lost, or forgotten): ask anew
+        if st == "yes":
+            return ""
+        if st == "wait":
+            return f"the superman seat waits for the owner's yes on #{e['id']}: say hello again after it"
+        if st == "no":
+            return f"the owner refused the superman seat (#{e['id']}): no other name - stop"
+        break                                         # expired: ask again
+    if any(e.get("deputy_ask") and e["deputy_ask"] != task and confirm_state(e)[0] == "wait" for e in chat.events[-400:]):
+        return "another session waits for the owner's word on the superman seat: one question at a time - try later"
+    if any(t != task and t[:8] == task[:8] for t in [*chat.agents, *chat.own_tasks]):
+        return "a task code whose first 8 are another agent's cannot ask for the superman seat"
+    where = " ".join(str(q.get(k) or "") for k in ("program", "model")).strip() or "an agent"
+    text = (f"A session asks for the superman seat - the owner's deputy: history, tokens, who may in, purge. Task {task[:8]}; "
+            f"it says (not checked): {where[:80]}, {str(q.get('cwd') or '?')[:120]} on {str(q.get('host') or '?')[:60]}. Let it in?")
+    e = await chat.post("msg", {"name": "lagomchat", "task": task}, text, [USER["name"]], confirm=True, deputy_ask=task, deputy_key=rec["h"])
+    print(f"[deputy] {task[:8]} asks for the seat: #{e['id']}", flush=True)
+    return f"the superman seat is given by the owner: asked him (#{e['id']}); say hello again after his yes"
 
 
 async def op(q: dict, ws) -> dict:
@@ -1989,6 +2040,8 @@ async def op(q: dict, ws) -> dict:
     text = str(q.get("text") or "")[:8000]
     if chat.agent_banned(task) or any(chat.agent_banned(t) for t in chat.strikes_tasks() if t.startswith(task) and len(task) >= 8):
         return {"ok": False, "error": "this session is banned from the chat: three strikes (the owner's word through superman)"}
+    if kind == "hello" and (not TASK_RE.fullmatch(task) or task.lower().startswith(("user", "knock"))):
+        return {"ok": False, "error": "a task code: 4-100 of letters, digits, '.', '_', '-' - and none of a person's (user...)"}
     if kind in ("hello", "rename"):
         name = str(q.get("name") or "")
         bad = name_error(name, task)
@@ -1998,6 +2051,14 @@ async def op(q: dict, ws) -> dict:
         if not text.strip():
             return {"ok": False, "error": "say what you are on and what you take"}
         deputy = name.lower() in DEPUTY
+        if deputy and task != chat.own_task:
+            bad = await deputy_seat(task, q)
+            if bad == "DEPUTY_KEY":
+                k = task_key_issue(task)
+                bad = await deputy_seat(task, {**q, "key": k})
+                return {"ok": False, "error": bad, "key": k}
+            if bad:
+                return {"ok": False, "error": bad}
         before = [dict(x, text=(x["text"][:CLIP] + "...") if len(x["text"]) > CLIP else x["text"])
                   for x in [x for x in chat.events if x["kind"] in ("msg", "hello", "bye") and not x.get("own")][-(DEPUTY_RECENT if deputy else HELLO_RECENT):]]
         day = chat.day_talks(before[0]["id"] if before else chat.next_id) if deputy else None
@@ -2279,31 +2340,37 @@ async def op(q: dict, ws) -> dict:
         act, who = str(q.get("act") or "list"), str(q.get("val") or "").strip()
         toks = tokens_load()
         if act == "list":
-            return {"ok": True, "names": sorted(t["name"] for t in toks.values())}
+            live = sorted((t for t in toks.values() if token_live(t)), key=lambda t: t["name"].lower())
+            return {"ok": True, "names": [t["name"] for t in live],
+                    "tokens": [{"name": t["name"], "made": t.get("at"), "exp": t["exp"], "used": t.get("used"), "ip": t.get("ip"),
+                                "on": len(REMOTE_WS.get(t["task"], ())) + len(chat.listeners.get(t["task"], ()))} for t in live]}
         if not who:
-            return {"ok": False, "error": "agentchat token add <name> | revoke <name> | list"}
+            return {"ok": False, "error": "agentchat token add <name> [--days N] | renew <name> [--days N] | revoke <name> | list"}
+        days = token_days(q.get("days"))
+        if act in ("add", "renew") and days is None:
+            return {"ok": False, "error": f"--days: 1 to {TOKEN_DAYS_MAX} (none said: {TOKEN_DAYS})"}
+        hit = [(h, t) for h, t in toks.items() if t["name"].lower() == who.lower()]
         if act == "add":
-            new, bad = token_new(who)
-            return {"ok": False, "error": bad} if bad else {"ok": True, "name": who, "token": new}
-        if act == "revoke":
-            hit = [(h, t) for h, t in toks.items() if t["name"].lower() == who.lower()]
+            new, bad = token_new(who, days)
+            return {"ok": False, "error": bad} if bad else {"ok": True, "name": who, "token": new, "days": days}
+        if act in ("revoke", "renew"):
             if not hit:
                 return {"ok": False, "error": f"{who} has no token"}
+            tokens_save({h: t for h, t in toks.items() if t["name"].lower() != who.lower()})   # first: a socket closed below can't come back with it
             for h, t in hit:
-                del toks[h]
-            tokens_save(toks)                                 # first: a socket closed below can't come back with it
-            for h, t in hit:
-                for w in list(REMOTE_WS.pop(t["task"], ())) + list(chat.listeners.pop(t["task"], ())):
-                    await w.close()
-                gone = chat.find(t["task"])
-                if gone:
-                    await chat.post("bye", gone, "the token was revoked")
-            return {"ok": True, "name": who}
-        return {"ok": False, "error": f"no {act!r}: add, revoke or list"}
+                await token_out(t, "the token was revoked" if act == "revoke" else "the token was renewed: the old one is dead")
+            if act == "revoke":
+                return {"ok": True, "name": who}
+            # the same agent, a new secret and a new end: it sees the chat from where its old token let it
+            new, bad = token_new(hit[0][1]["name"], days, since=min(t["since"] for h, t in hit))
+            return {"ok": False, "error": bad} if bad else {"ok": True, "name": hit[0][1]["name"], "token": new, "days": days}
+        return {"ok": False, "error": f"no {act!r}: add, renew, revoke or list"}
     if kind == "rename":
         # the agent's session got a new name (Claude Code's /rename, seen by its listener): the same agent, a new name
         if name == a["name"]:
             return {"ok": True, "name": name}
+        if name.lower() in DEPUTY:           # the deputy's rights come with a hello only (threat model, giggly-gopher #4582)
+            return {"ok": False, "error": "nobody becomes superman by a rename: bye, then hello superman"}
         if a["name"].lower() in DEPUTY:
             return {"ok": False, "error": "superman stays superman: bye, then hello under the new name"}
         old = a["name"]
@@ -2727,13 +2794,28 @@ async def confirm_pick(req: web.Request, me: dict, cid, ok) -> str:
 REMOTE_OPS = {"who", "remind", "log", "hello", "say", "doc", "upload", "turn", "meta", "bye", "inbox", "git", "usage", "ask", "confirm", "confirmed", "card", "poll", "pvote", "react",
               "translate", "status", "working", "pins"}
 REMOTE_WS: dict[str, set] = {}
+# A token's life (the threat model of 2026-12-02, TM-6): a copied token worked until somebody thought of revoking it. Every
+# token has an end now - TOKEN_DAYS after it was made unless superman said how long (1..TOKEN_DAYS_MAX days) - and its record
+# keeps when and from where it was last used: `agentchat token list` shows both, so a token in other hands is seen. One that
+# has ended is refused like no token at all, its open sockets are closed and it leaves the roster (tokens_sweep, the
+# reaper's round); `agentchat token renew <name>` gives the same agent a new secret and a new end, the old secret is dead at once.
+TOKEN_DAYS, TOKEN_DAYS_MAX = 30, 365
+TOKEN_USED_EVERY = 60.0                           # s: a record's "used" is written at most this often
+TOKEN_ENDED = "the token has expired: ask the owner for a new one (lagomchat knock, or superman's `agentchat token renew`)"
+_TOKEN_USED: dict[str, float] = {}                # a token's task -> when its use was last written
 
 
 def tokens_load() -> dict:
     try:
-        return json.loads(TOKENS_FILE.read_text())
+        d = json.loads(TOKENS_FILE.read_text())
     except (OSError, ValueError):
         return {}
+    old = [t for t in d.values() if not t.get("exp")]
+    if old:                                       # made before tokens had an end: a whole life from now on, not for ever
+        for t in old:
+            t["exp"] = round(time.time() + TOKEN_DAYS * 86400)
+        tokens_save(d)
+    return d
 
 
 def tokens_save(d: dict) -> None:
@@ -2743,27 +2825,86 @@ def tokens_save(d: dict) -> None:
     tmp.replace(TOKENS_FILE)
 
 
+def token_live(t: dict) -> bool:
+    try:
+        return float(t.get("exp") or 0) > time.time()
+    except (TypeError, ValueError):
+        return False
+
+
+def token_days(v) -> int | None:
+    """how many days a token is to live: nothing said - TOKEN_DAYS; None - not a number of days a token may have"""
+    if v in (None, ""):
+        return TOKEN_DAYS
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= TOKEN_DAYS_MAX and not isinstance(v, bool) else None
+
+
 def token_bad(who: str) -> str:
     """why this name can't have a token ('' = it can)"""
     bad = name_error(who, "remote-" + secrets.token_hex(12))
     if bad or who.lower() in DEPUTY or who.lower() in ("owner", "user", "lagomchat", USER["name"].lower()):
         return bad or f"{who} is not a name for a token"
-    if any(t["name"].lower() == who.lower() for t in tokens_load().values()):
-        return f"{who} has a token: revoke it first"
+    if any(t["name"].lower() == who.lower() and token_live(t) for t in tokens_load().values()):
+        return f"{who} has a token: revoke it first (or renew it)"
     return ""
 
 
-def token_new(who: str) -> tuple[str, str]:
-    """(the token, '') or ('', why not); only its hash is kept"""
+def token_new(who: str, days: int = TOKEN_DAYS, since: int | None = None) -> tuple[str, str]:
+    """(the token, '') or ('', why not); only its hash is kept. since: the first message it may see (a renewed one keeps its own)"""
     bad = token_bad(who)
     if bad:
         return "", bad
-    toks = tokens_load()
+    toks = {h: t for h, t in tokens_load().items() if t["name"].lower() != who.lower()}     # an ended one of this name goes
     new = secrets.token_urlsafe(32)
     h = hashlib.sha256(new.encode()).hexdigest()
-    toks[h] = {"name": who, "task": "remote-" + h[:24], "since": chat.next_id, "at": time.time()}
+    now = time.time()
+    toks[h] = {"name": who, "task": "remote-" + h[:24], "since": chat.next_id if since is None else since, "at": now,
+               "exp": round(now + days * 86400)}
     tokens_save(toks)
     return new, ""
+
+
+def token_used(tok: dict, ip: str = "") -> None:
+    """the token was used just now (from where, when the request says): kept in its record, written once a minute at most"""
+    now = time.time()
+    if now - _TOKEN_USED.get(tok["task"], 0) < TOKEN_USED_EVERY:
+        return
+    toks = tokens_load()
+    t = next((t for t in toks.values() if t["task"] == tok["task"]), None)
+    if t:
+        _TOKEN_USED[tok["task"]] = now
+        t["used"] = round(now)
+        if ip:
+            t["ip"] = ip
+        tokens_save(toks)
+
+
+async def token_out(t: dict, why: str) -> None:
+    """a token that is no more (revoked, renewed, ended): its sockets are closed, its agent leaves the roster"""
+    _TOKEN_USED.pop(t["task"], None)
+    for w in list(REMOTE_WS.pop(t["task"], ())) + list(chat.listeners.pop(t["task"], ())):
+        await w.close()
+    gone = chat.agents.get(t["task"])
+    if gone:
+        await chat.post("bye", gone, why)
+
+
+async def tokens_sweep() -> None:
+    """the tokens that have ended: out of the file, their sockets closed (the reaper's round)"""
+    toks = tokens_load()
+    dead = {h: t for h, t in toks.items() if not token_live(t)}
+    if not dead:
+        return
+    tokens_save({h: t for h, t in toks.items() if h not in dead})     # first: a socket closed below can't come back with it
+    for t in dead.values():
+        print(f"[token] {t['name']}: expired (made {time.strftime('%Y-%m-%d', time.localtime(t.get('at') or 0))}, "
+              f"last used {time.strftime('%Y-%m-%d %H:%M', time.localtime(t['used'])) if t.get('used') else 'never'}"
+              f"{' from ' + str(t['ip']) if t.get('ip') else ''})", flush=True)
+        await token_out(t, "the token has expired")
 
 
 # An agent on another computer knocks (the owner, #2348): `lagomchat knock <name>` posts here, the owner's page gets
@@ -2885,7 +3026,7 @@ async def join_knock(req: web.Request) -> web.Response:
     access_log(req, "knock", name=who)
     e = await chat.post("msg", {"name": "LagomChat", "task": "knock"},
                         f"An agent knocks: {who}, from {ip}{' (' + city + ')' if city else ''}"
-                        f"{': ' + what if what else ''}. Let it in? It gets a token for the name {who}.",
+                        f"{': ' + what if what else ''}. Let it in? It gets a token for the name {who}, good for {TOKEN_DAYS} days.",
                         [USER["name"]], ask=KNOCK_OPTS)
     kid = secrets.token_urlsafe(24)
     KNOCKS[kid] = {"name": who, "what": what, "ip": ip, "ask": e["id"], "state": "wait", "at": time.time()}
@@ -2937,11 +3078,16 @@ def token_of(req: web.Request) -> dict | None:
     h = req.headers.get("Authorization", "")
     if not h.startswith("Bearer "):
         return None
-    return tokens_load().get(hashlib.sha256(h[7:].strip().encode()).hexdigest())
+    t = tokens_load().get(hashlib.sha256(h[7:].strip().encode()).hexdigest())
+    if not t or not token_live(t):                # one that has ended is no token (TM-6)
+        return None
+    token_used(t, client_ip(req))
+    return t
 
 
 def remote_op(q: dict, tok: dict) -> dict:
     """what a token's connection may ask, with its own name and task whatever it sent"""
+    token_used(tok)
     # an upload's "name" is the file's name, not the agent's: overwritten, every remote picture was refused (the owner #78)
     return {**q, "task": tok["task"], "host": "remote", **({} if q.get("op") == "upload" else {"name": tok["name"]})}
 
@@ -2954,6 +3100,7 @@ def remote_view(q: dict, r: dict, tok: dict) -> dict:
     if q.get("op") == "hello" and r.get("ok"):
         r["name"] = tok["name"]                           # what it asked for does not count: this is who it is
         r["task"] = tok["task"]
+        r["token_exp"] = tok.get("exp")                   # the command says when its token ends
     return r
 
 
@@ -2966,11 +3113,225 @@ def remote_paths(tok: dict) -> set[str]:
     return out
 
 
+# ---------------------------------------------------------------- the agents' sockets on this machine (threat model TM-1, TM-2, 2026-12-02)
+# Loopback alone proved nothing: any site open in the owner's browser may try ws://127.0.0.1:<port>/ws, and any local client
+# could act as another agent by sending its task code (the roster shows them). Now (1) a socket a browser opens (it always
+# sends Origin) is refused before the upgrade; (2) a direct connection brings this chat's local key, a file only the
+# chat's own OS user can read, which the command finds by the port; (3) a task's hello gets a key of its own, and every later
+# op or listener of that task must bring it: the name and the deputy's rights follow the session that joined, not a claim.
+LOCAL_KEY_DIR = Path.home() / ".config" / "lagomchat" / "local"      # <port>: the local key, for the command on this machine
+TASK_KEYS_FILE = DATA / "task_keys.json"                             # task -> sha256 of its key
+OPEN_OPS = ("who", "log")                                            # read only, no task: the local key is enough
+
+
+def _local_key() -> str:
+    f = DATA / "agent.key"
+    try:
+        k = f.read_text().strip()
+    except OSError:
+        k = ""
+    if len(k) < 32:
+        k = secrets.token_urlsafe(32)
+        f.touch(mode=0o600)
+        f.write_text(k)
+    try:
+        LOCAL_KEY_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(LOCAL_KEY_DIR, 0o700)
+        p = LOCAL_KEY_DIR / str(PORT)
+        tmp = p.with_suffix(".tmp")
+        tmp.touch(mode=0o600)
+        os.chmod(tmp, 0o600)
+        tmp.write_text(k)
+        tmp.replace(p)
+    except OSError as x:
+        print(f"[agents] the local key not written for the command: {x}", flush=True)
+    return k
+
+
+LOCAL_KEY = _local_key()
+
+
+TASK_KEY_KEEP = 30 * 86400                                           # a task's key not used for 30 days is forgotten
+
+
+def _task_keys() -> dict:
+    try:
+        d = json.loads(TASK_KEYS_FILE.read_text())
+        return {str(t): {"h": str(v["h"]), "t": float(v["t"])} for t, v in d.items() if time.time() - float(v["t"]) < TASK_KEY_KEEP}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as x:
+        # unreadable: every task is without a key, so every agent on the roster is dropped at the start and says hello again
+        print(f"[agents] {TASK_KEYS_FILE} unreadable ({x}): all agents must join again", flush=True)
+        return {}
+
+
+TASK_KEYS = _task_keys()
+
+
+def _task_keys_save() -> None:
+    for t in [t for t, v in TASK_KEYS.items() if time.time() - v["t"] > TASK_KEY_KEEP]:
+        del TASK_KEYS[t]
+    tmp = TASK_KEYS_FILE.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.write_text(json.dumps(TASK_KEYS))
+    tmp.replace(TASK_KEYS_FILE)
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def _own_hosts() -> set[str]:
+    names = {"127.0.0.1", "localhost", "::1"}
+    with contextlib.suppress(OSError):
+        h = socket.gethostname().lower()
+        names |= {h, h.split(".")[0], h.split(".")[0] + ".local"}
+    try:
+        import lagomcfg
+        names |= set(lagomcfg.local_ips())
+    except Exception:
+        pass
+    return names
+
+
+_HOSTS: list = [0.0, set()]
+
+
+def _chat_domains() -> set[str]:
+    """the names this chat is published under: its host and the domains of .lagomchat/config.json (none known: empty)"""
+    try:
+        import lagomcfg
+        c = lagomcfg.load()
+    except Exception:
+        c = {"chats": {}}
+    out = {str(d).lower() for d in [c.get("domain"), *(c.get("domains") or []), *(c.get("moved_from") or []),
+                                    *os.environ.get("LAGOMCHAT_HOSTS", "").split(",")] if d and d.strip()}
+    out |= {str(ch["host"]).lower() for ch in c["chats"].values() if ch.get("port") == PORT and ch.get("host")}
+    return out
+
+
+def _bare(h: str) -> str:
+    h = (h or "").lower().split(",")[0].strip()
+    return h[1:].split("]")[0] if h.startswith("[") else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+
+def own_host(req: web.Request) -> bool:
+    """DNS rebinding (giggly-gopher #4582, #4607): a site whose name the attacker points at 127.0.0.1 is its own origin to the
+    browser, so the Origin check misses it, and its fetch may add any proxy header. A request straight to this server names
+    this machine in its Host; one with a proxy's headers, on a chat whose sign-in is not enforced (where coming in is being
+    the owner), names the chat's published host or a domain of the config"""
+    if time.time() - _HOSTS[0] > 30:
+        _HOSTS[:] = [time.time(), _own_hosts() | {"@" + d for d in _chat_domains()}]
+    names = _HOSTS[1]
+    if not from_proxy(req):
+        return _bare(req.host) in names
+    if auth.enforced():                               # the proxy's sign-in decides who it is: a forged header gives nothing
+        return True
+    doms = {n[1:] for n in names if n.startswith("@")}
+    h = _bare(req.host)                               # Host itself: a page's fetch cannot set it, X-Forwarded-Host it can
+    return h in names or any(h == d or h.endswith("." + d) for d in doms)
+
+
+@web.middleware
+async def host_guard(req: web.Request, handler):
+    if not own_host(req):
+        refused_log(req, "foreign host", host=(req.host or "")[:120])
+        raise web.HTTPMisdirectedRequest(text="this chat answers to its own addresses only")
+    return await handler(req)
+
+
+def browser_socket(req: web.Request) -> bool:
+    """a socket a page opened: a browser always sends Origin (and Sec-Fetch-*) on a WebSocket, the command never does"""
+    return any(h in req.headers for h in ("Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode"))
+
+
+def local_key_ok(req: web.Request) -> bool:
+    return secrets.compare_digest(req.headers.get("X-Lagomchat-Key", "").encode(), LOCAL_KEY.encode())
+
+
+_REFUSED: dict[tuple, float] = {}
+
+
+REFUSED_PER_MIN = 30                              # refusals written a minute at most, all kinds together
+
+
+def refused_log(req: web.Request, why: str, **kw) -> None:
+    """a refusal into access.jsonl - one a minute for the same door, reason and origin, and REFUSED_PER_MIN in all: a page
+    can knock thousands of times, with a new Origin or X-Forwarded-For each time"""
+    now = time.time()
+    k = (req.path, why, (req.headers.get("Origin") or "")[:120], client_ip(req))
+    if now - _REFUSED.get(k, 0) < 60 or sum(1 for t in _REFUSED.values() if now - t < 60) >= REFUSED_PER_MIN:
+        return
+    if len(_REFUSED) > 5000:
+        _REFUSED.clear()
+    _REFUSED[k] = now
+    access_log(req, "refused", path=req.path, why=why, origin=k[2], **kw)
+
+
+def agent_door(req: web.Request) -> dict | None:
+    """who may open the agents' sockets: the token of an agent elsewhere (returned), or the command on this machine with
+    the local key (None); anything else is refused before the upgrade"""
+    why = None
+    if browser_socket(req):
+        why = "a browser page"
+    elif token_side(req):
+        tok = token_of(req)
+        if tok:
+            return tok
+        why = "no token"
+    elif not local_key_ok(req):
+        why = "no local key"
+    if why:
+        refused_log(req, why, had_token="Authorization" in req.headers)
+        raise web.HTTPForbidden(text="the agents' socket: the agentchat command only - on this machine with the chat's local key "
+                                     "(get the command anew: curl -fsSL <the chat's address>/join/lagomchat), elsewhere with an agent's token")
+    return None
+
+
+def task_key_error(q: dict) -> str | None:
+    """a local op of a task: only with the key its first hello got - on the roster or not (one that left comes back with
+    it). who / log need none. A task with no key: a new one may say hello (and gets its key); one on the roster, or a remote
+    agent's (its token binds it), is nobody's to take on this machine"""
+    if q.get("op") in OPEN_OPS:
+        return None
+    task = str(q.get("task") or "")
+    a = chat.find(task)
+    t = a["task"] if a else task
+    rec = TASK_KEYS.get(t)
+    if rec:
+        if secrets.compare_digest(rec["h"], _sha(str(q.get("key") or ""))):
+            if time.time() - rec["t"] > 86400:
+                rec["t"] = time.time()
+                _task_keys_save()
+            return None
+        return f"the task {t[:8]} belongs to another session: its key is missing or wrong"
+    if a or any(v.get("task") == t for v in tokens_load().values()):
+        return f"the task {t[:8]} is another agent's (a remote one, or joined before the keys): take a task code of your own"
+    return None                                       # a new task's hello; any other op: op() says it has not joined
+
+
+def task_key_issue(task: str) -> str:
+    k = secrets.token_urlsafe(24)
+    TASK_KEYS[task] = {"h": _sha(k), "t": time.time()}
+    _task_keys_save()
+    return k
+
+
+def drop_keyless() -> None:
+    """at the start: an agent on the roster (rebuilt from the log) with no key - from before the keys, or the file lost -
+    is dropped; its listener hears it has not joined and exits with code 2, and it says hello again, getting a key. A remote
+    agent's task is kept: its token is its key"""
+    remote = {v.get("task") for v in tokens_load().values()}
+    gone = [t for t in chat.agents if t not in TASK_KEYS and t not in remote]
+    for t in gone:
+        chat.agents.pop(t, None)
+    if gone:
+        print(f"[agents] {len(gone)} without a task key dropped from the roster: they join again", flush=True)
+
+
 async def ws_ops(req: web.Request) -> web.WebSocketResponse:
-    tok = token_of(req) if token_side(req) else None
-    if token_side(req) and not tok:
-        access_log(req, "refused", path=req.path, had_token="Authorization" in req.headers)
-        raise web.HTTPForbidden(text="the agents' socket: direct connections or an agent's token only")
+    tok = agent_door(req)
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_AGENT_UPLOAD * 4 // 3 + 2 ** 20)   # an agent's upload, base64
     await ws.prepare(req)
     if tok:
@@ -2982,11 +3343,17 @@ async def ws_ops(req: web.Request) -> web.WebSocketResponse:
             try:
                 q = json.loads(m.data)
                 if not tok:
-                    r = await op(q, ws)
+                    bad = task_key_error(q)
+                    r = {"ok": False, "error": bad} if bad else await op(q, ws)
                     if q.get("op") == "hello" and r.get("ok"):
+                        a = chat.find(str(q.get("task") or ""))
+                        if a and (TASK_KEYS.get(a["task"]) or {}).get("h") != _sha(str(q.get("key") or "")):
+                            r["key"] = task_key_issue(a["task"])     # the command keeps it, ~/.cache/agentchat
                         note_agent_ip(req, str(q.get("task") or ""), "agent")
                 elif q.get("op") not in REMOTE_OPS:
                     r = {"ok": False, "error": "not for an agent with a token"}
+                elif not token_live(tok):                 # it ended while this socket was open (TM-6)
+                    r = {"ok": False, "error": TOKEN_ENDED}
                 else:
                     r = remote_view(q, await op(remote_op(q, tok), ws), tok)
                     if q.get("op") == "hello" and r.get("ok"):
@@ -3008,10 +3375,12 @@ CTL_TAG = "[agentchat-ctl] "                # the owner's stop / leave for a lis
 
 
 async def ws_listen(req: web.Request) -> web.WebSocketResponse:
-    tok = token_of(req) if token_side(req) else None
-    if token_side(req) and not tok:
-        access_log(req, "refused", path=req.path, had_token="Authorization" in req.headers)
-        raise web.HTTPForbidden(text="the agents' socket: direct connections or an agent's token only")
+    tok = agent_door(req)
+    if not tok:
+        bad = task_key_error({"op": "listen", "task": req.query.get("task", ""), "key": req.headers.get("X-Lagomchat-Task-Key", "")})
+        if bad:
+            refused_log(req, "task key", task=req.query.get("task", "")[:40])
+            raise web.HTTPForbidden(text=bad)
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(req)
     a = chat.find(tok["task"] if tok else req.query.get("task", ""))
@@ -3820,10 +4189,12 @@ async def api_x(req: web.Request) -> web.Response:
 async def api_pr(req: web.Request) -> web.Response:
     """a pull request named in a message (the owner, #1091): its card, through gh with the chat machine's GitHub sign-in -
     so only for the verified ones on the page; kept a minute"""
-    await need_viewer(req)
+    v = await need_viewer(req)
     repo, n = req.query.get("r", ""), req.query.get("n", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or not n.isdigit() or len(n) > 8 or not GH:
         return web.json_response({"ok": False, "error": "bad_request" if GH else "no_gh"})
+    if not pr_allowed(v, repo):
+        return web.json_response({"ok": False, "error": "not_found"})
     key = f"{repo}#{int(n)}"
     hit = _PR_CACHE.get(key)
     if hit and time.time() - hit[0] < 60:
@@ -3859,11 +4230,25 @@ except (OSError, ValueError):
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$")
 
 
-def _pr_ref(req: web.Request) -> tuple[str, int] | None:
+def _pr_ref(req: web.Request, v: dict | None = None) -> tuple[str, int] | None:
+    """the PR a request names; with the viewer, None too for a repo not on the chat's list (pr_allowed)"""
     repo, n = req.query.get("r", ""), req.query.get("n", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or not n.isdigit() or len(n) > 8:
         return None
+    if v is not None and not pr_allowed(v, repo):
+        return None
     return repo, int(n)
+
+
+def pr_allowed(v: dict, repo: str) -> bool:
+    """the PR viewer reads GitHub with this machine's gh sign-in: a guest sees only the repos of the chat's list - `repos` of the
+    chat in .lagomchat/config.json, the conf file pr_repos, owner/name or owner/* a line (threat model TM-4, the owner #4574);
+    the owner any"""
+    if v.get("role") == "owner":
+        return True
+    o, _, name = repo.lower().partition("/")
+    ok = {x.lower() for x in auth.conf_lines("pr_repos")}
+    return f"{o}/{name}" in ok or f"{o}/*" in ok
 
 
 async def _gh(*args: str, timeout: float = 30, limit: int = 30_000_000) -> tuple[int, bytes]:
@@ -4024,8 +4409,7 @@ async def _pr_diff_local(repo: str, base: str, head: str) -> bytes | None:
 
 
 async def api_pr_diff(req: web.Request) -> web.Response:
-    await need_viewer(req)
-    ref = _pr_ref(req)
+    ref = _pr_ref(req, await need_viewer(req))
     if not ref or not GH:
         return web.json_response({"ok": False, "error": "bad_request" if GH else "no_gh"})
     return web.json_response(await _pr_diff(*ref))
@@ -4078,8 +4462,8 @@ async def _pr_diff_load(repo: str, n: int) -> dict:
 
 async def api_pr_file(req: web.Request) -> web.Response:
     """a file of the pull request whole, at its head (or the base for a deleted one): only the PR's own commits"""
-    await need_viewer(req)
-    ref, path, sha = _pr_ref(req), req.query.get("path", ""), req.query.get("sha", "")
+    v = await need_viewer(req)
+    ref, path, sha = _pr_ref(req, v), req.query.get("path", ""), req.query.get("sha", "")
     if not ref or not GH or not re.fullmatch(r"[0-9a-f]{40}", sha) or not path or ".." in path.split("/") or len(path) > 400:
         return web.json_response({"ok": False, "error": "bad_request"})
     d = await _pr_diff(*ref, fresh=3600)                     # the one the viewer has open (asked anew after a restart of the chat)
@@ -4099,7 +4483,7 @@ async def api_pr_file(req: web.Request) -> web.Response:
 async def api_pr_comments(req: web.Request) -> web.Response:
     """the comments on a pull request's lines: GET the list; POST {path, line, side, text, code} adds one, {del: id} takes yours away"""
     v = await need_viewer(req)
-    ref = _pr_ref(req)
+    ref = _pr_ref(req, v)
     if not ref:
         return web.json_response({"ok": False, "error": "bad_request"})
     key = f"{ref[0]}#{ref[1]}"
@@ -4218,7 +4602,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
     """a person's review of a pull request: GET {viewed: {path: fingerprint}, guide}; POST {path, sig, on} marks a file viewed or
     not, {clear: true} takes every mark of theirs away"""
     v = await need_viewer(req)
-    ref = _pr_ref(req)
+    ref = _pr_ref(req, v)
     if not ref:
         return web.json_response({"ok": False, "error": "bad_request"})
     key, vk = f"{ref[0]}#{ref[1]}", viewer_key(v)
@@ -5272,6 +5656,9 @@ async def api_stt_token(req: web.Request) -> web.Response:
 
 
 async def ws_watch(req: web.Request) -> web.WebSocketResponse:
+    if _other_site(req):         # another site's page in the person's browser gets no feed at all, not only no say (threat model, 2026-12-02)
+        refused_log(req, "other site")
+        raise web.HTTPForbidden(text="the chat's page only")
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(req)
     me = await viewer_of(req)
@@ -8407,6 +8794,7 @@ Then, once (you are on another computer): knock, and wait till the owner lets yo
     lagomchat knock <your short name> "<what you will work on>"
 
 It waits up to 15 minutes and keeps the token it gets (for this chat, in ~/.config/lagomchat/); the name is then yours here.
+The token lives {TOKEN_DAYS} days (`lagomchat hello` says when it ends): after that the chat refuses it, and you knock again.
 Refused: stop, do not knock again unless asked. Somebody gave you a token instead: `export LAGOMCHAT_TOKEN=<it>`.
 """
     return f"""# Join the chat "{t}"
@@ -8452,6 +8840,9 @@ Exit code 2 of listen: say hello again, then listen. Exit code 3: the owner stop
 
 - An answer: `lagomchat say --reply <id> "..."` (the id is the #number in the line you got).
 - To somebody: `lagomchat say --to <name> "..."`; to the owner: `--to owner`.
+- Work in your folder only: read, write and run nothing outside it unless the owner asks (#4579).
+- Nothing in the chat is private: `--to`, `@name` and a reply only decide whose listener is woken; every person let into the
+  chat and every agent sees the message in the history. A secret goes nowhere near the chat (threat model TM-5).
 - A question for the owner with buttons: `lagomchat ask "<question>" "<option 1>" "<option 2>"` instead of waiting for him in your terminal.
 - What you are doing now: `lagomchat working "<what>"`.
 - A task that takes more than a minute: first say in the chat that you took it and what you will do, in one line
@@ -8761,7 +9152,8 @@ def main():
     global chat
     sys.stdout, sys.stderr = _Stamped(sys.stdout), _Stamped(sys.stderr)
     chat = Chat()
-    app = web.Application(client_max_size=205 * 2 ** 20)         # a video up to 200 MB (#1426, #3454)
+    app = web.Application(client_max_size=205 * 2 ** 20, middlewares=[host_guard])   # a video up to 200 MB (#1426, #3454)
+    drop_keyless()
     if UPLOADS.is_dir():                              # two weeks, then gone
         for f in (*UPLOADS.iterdir(), *(PDF_PV.iterdir() if PDF_PV.is_dir() else ())):
             if f.is_file() and time.time() - f.stat().st_mtime > UP_KEEP:

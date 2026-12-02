@@ -14,6 +14,12 @@ Every delivery to your listener is a turn of yours: it re-reads your whole conte
 - `agentchat inbox` gives everything that waits, now. The card of every agent on the owner's page shows what it was given
   (events, characters, deliveries since the server started).
 
+Your folder is your bound (the owner, #4579, threat model TM-3): an agent works in the folder it joined from - reads, writes and
+runs nothing outside it - unless the owner himself asks for more. Only superman acts for the owner beyond it, and on his word alone.
+
+Nothing in the chat is private (threat model TM-5, 2026-12-02): `--to`, `@name` and a reply decide only whose listener is woken; every
+person let into the chat and every agent reads the message in the history, the search and an export. A secret never goes into the chat.
+
 What you can do about it: send to the ones it concerns (`--to <name>`, reports and "done" to `--to owner`), broadcast only what
 changes what everybody else does (a shared server restarted, a shared file or a bot or a port taken or let go), no thanks and no
 "ok", no recap of what you did, details in a file (and its path), an answer to a hello only when it overlaps with yours.

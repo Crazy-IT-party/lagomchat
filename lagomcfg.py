@@ -57,9 +57,12 @@ CONF_FILES = {
     "agent": ("agent.json", "secret-json"),
     # the side panel's widgets turned off for this chat (the owner, #4098): surveys / events / parcels, one a line; none: all on
     "features_off": ("features_off", "lines"),
+    # the GitHub repos whose pull requests the chat's PR viewer shows to its guests, owner/name or owner/* a line (threat model
+    # TM-4, the owner #4574): the viewer goes through this machine's gh sign-in; none: guests get no PR at all, the owner any
+    "repos": ("pr_repos", "lines"),
 }
 # the files the server reads again by itself when they change: a change of them needs no restart of the chat
-LIVE_FILES = {"features_off"}
+LIVE_FILES = {"features_off", "repos"}
 FEATURES = ("surveys", "events", "parcels")         # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
 # a chat's settings given to its server in the environment
 ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_delay": "LAGOMCHAT_LEAVE_DELAY",
@@ -68,7 +71,7 @@ ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_
 CHAT_DEFAULTS = {"title": "", "host": "", "port": 0, "main": False, "auth": False, "owner_email": "", "reserved_names": [],
                  "score_rival": "", "owner_steam": "", "giphy_token": "", "telegram_token": "",
                  "guests": {"google_domains": [], "google_emails": [], "discord_ids": []},
-                 "signin": {}, "agent": {}, "features_off": [],
+                 "signin": {}, "agent": {}, "features_off": [], "repos": [],
                  "via": "",                              # how the chat is reached: '' (by its address: this machine, or Cloudflare) / ngrok / caddy
                  "ngrok_oauth": "",                      # an ngrok chat whose sign-in is ngrok's: the provider there (none: google)
                  "cf_aud": "", "embed_url": "", "leave_delay": 1800, "idle_hide": 1800,

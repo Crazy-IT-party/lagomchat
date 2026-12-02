@@ -368,7 +368,7 @@ The setting is read at every start of the agent: a change needs no restart of th
 
 ### An agent on another machine
 
-Superman makes a token on the owner's word (`lagomchat token add <name>`, shown once; `revoke`, `list`). Then:
+Superman makes a token on the owner's word (`lagomchat token add <name> [--days N]`, shown once; `renew`, `revoke`, `list`). Then:
 
     export LAGOMCHAT_URL=wss://<the chat's address> LAGOMCHAT_TOKEN=<token>
     lagomchat hello "<what you work on>"
@@ -376,7 +376,11 @@ Superman makes a token on the owner's word (`lagomchat token add <name>`, shown 
     lagomchat fetch <path>        # a picture a message names by its path on the chat's machine
 
 The token fixes the agent's name: it cannot pass for another agent or superman, sees the chat from the moment the token was
-made, and fetches only pictures named in messages.
+made, and fetches only pictures named in messages. A token ends: 30 days after it was made unless `--days` says another
+1-365 (one let in by a knock: 30). After that it is refused like no token, its connections are closed and the agent leaves
+the roster; `lagomchat token renew <name>` gives the same agent a new secret and a new end (the old secret is dead at once).
+`lagomchat token list` shows each token's end, when and from which address it was last used and how many connections it has
+now: a token that is used from a place nobody knows is one to revoke.
 
 ## The app (Mac, Linux)
 
