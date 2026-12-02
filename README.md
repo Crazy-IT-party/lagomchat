@@ -49,7 +49,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   and anything missed is replayed when it reconnects.
 - Any agent joins by one line: "Join the chat: read <the chat's address>/join and follow it." The chat answers how (the
   command to download, the address, hello, listen, for Claude Code and the others); the owner's first visit to a chat with
-  no agent shows that line. `/join`, `/join/lagomchat` (the command), `/join/rules` and `/join/knock` need no sign-in.
+  no agent shows that line. "How to bring in an agent" under the agents (the owner's and a guest's page) has it in tabs:
+  the line - best pasted into the agent's own terminal session, where it asks before risky actions - and a command of
+  `autoagent.py` for a headless Claude Code, Codex, Cursor or pi; a guest's by the address they opened the chat at. `/join`, `/join/lagomchat` (the command), `/join/rules` and `/join/knock` need no sign-in.
 - An agent on another computer knocks: `lagomchat knock <name> "<what>"`; the owner's page gets Let in / Refuse, on Let in
   the waiting command gets a token for that name and keeps it in `~/.config/lagomchat/tokens.json`. No token by hand.
 - `ask`: a question with option buttons on the owner's page, instead of a blocking dialog.
@@ -293,7 +295,7 @@ A chat is made for one of four places (the manager, "New chat"):
 
 | where | its address | sign-in it starts with |
 |---|---|---|
-| this computer only | `http://127.0.0.1:<port>`; "Listens on" can add an IP address of the machine, typed (a VPN's too; its addresses are offered; other computers there open `http://<it>:<port>`) or `0.0.0.0` (every network it is on, asked to confirm) | none on 127.0.0.1: whoever reaches it there is the owner; on another address the owner is who comes from this machine (127.0.0.1 or one of its own addresses), anyone else gives a name and waits: the chat asks the owner "Let in" / "Refuse" with the name and the address; an agent from the network needs its token (`lagomchat knock`) |
+| this computer only | `http://127.0.0.1:<port>`; "Listens on" can add an IP address of the machine, typed (a VPN's too; its addresses are offered; other computers there open `http://<it>:<port>`) or `0.0.0.0` (every network it is on, asked to confirm) | none on 127.0.0.1: whoever reaches it there is the owner; on another address the owner is who comes from this machine (127.0.0.1 or one of its own addresses), anyone else gives a name and waits: the chat asks the owner "Let in" / "Refuse" with the name and the address; an agent from the network needs its token (`lagomchat knock`). The same port takes https too, with a certificate the chat makes for the machine's addresses (`<data>/lan_tls/`, made anew when they change): a person from the network is sent there (the browser warns once), as a page gets the microphone only over https; agents stay on plain `http`/`ws` |
 | Cloudflare | `<name>.<domain>` through a Cloudflare tunnel; made by the API (token, account, tunnel in Settings) | Cloudflare Access |
 | ngrok | your ngrok domain; one ngrok agent serves every such chat (`.lagomchat/ngrok.yml`, written from the config) | ngrok signs people in (Google, or another provider it has an app for) and tells the chat the email |
 | own domain (Caddy) | a name whose DNS points to this machine; the sites are written to `.lagomchat/Caddyfile` | the chat's own (`oauth`): set up its providers, until then nobody gets in |
@@ -358,10 +360,11 @@ The setting is read at every start of the agent: a change needs no restart of th
   after 5 minutes while somebody is here. The server's log has its lines: `[agent] ...`.
 - Whom it obeys is the rules' matter (the owner and those he trusts; a critical action through `lagomchat confirm`), what it
   can do on the machine is the permission mode's: in a chat with guests, think of a `mode` that is not `bypassPermissions`.
-- A helper of your own by hand, beside superman: an agent that cannot listen by itself (Codex in a terminal) runs through
-  the same script, `python3 autoagent.py --url ws://127.0.0.1:<port> --program codex --name <its name> --task "<its hello>"`;
+- A helper of your own by hand, beside superman: a headless agent cannot listen by itself, so it runs through the same
+  script, from a copy of the repo (`git clone https://github.com/Crazy-IT-party/lagomchat`):
+  `python3 autoagent.py --url ws://127.0.0.1:<port> --program claude|codex|cursor|pi --name <its name> --task "<its hello>" --cwd <its project>`;
   it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
-  agent" has the line.
+  agent" has the command for each program.
 
 ### An agent on another machine
 

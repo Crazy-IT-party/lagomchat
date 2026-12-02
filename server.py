@@ -2487,6 +2487,183 @@ def token_side(req: web.Request) -> bool:
     return from_proxy(req) or (auth.LAN and not lan_owner(req))
 
 
+# ---------------------------------------------------------------- https on the network (the owner, #4488, #4493)
+# A browser gives the microphone (push to talk, the voice messages) only to a secure page: https, or 127.0.0.1. A chat on the
+# network serves both on its one port - a connection that starts with TLS's handshake gets https, any other plain http, so
+# this machine's own pages and the agents' ws:// go on as before - with a certificate of its own made for this machine's
+# addresses (the IPs, its name): a person on the network clicks through the browser's warning once, and the page has a mic
+LAN_TLS = DATA / "lan_tls"
+_TLS: dict = {"names": None, "ctx": None}
+_TLS_LOCK = __import__("threading").Lock()          # the connections ask it from threads: one makes the files at a time
+
+
+def lan_names() -> list[str]:
+    try:
+        import lagomcfg
+        ips = lagomcfg.local_ips()
+    except Exception:
+        ips = []
+    h = socket.gethostname().lower()
+    return sorted({"127.0.0.1", "localhost", *ips, h, h.split(".")[0] + ".local"})
+
+
+def lan_tls_ctx():
+    """the certificate's context, made anew when the machine's addresses are not the ones in it (a VPN came up, DHCP)"""
+    names = lan_names()
+    if _TLS["ctx"] and _TLS["names"] == names:
+        return _TLS["ctx"]
+    with _TLS_LOCK:
+        return _lan_tls_make(names)
+
+
+def _lan_tls_make(names: list[str]):
+    import ssl
+    if _TLS["ctx"] and _TLS["names"] == names:
+        return _TLS["ctx"]
+    key_f, crt_f, names_f = LAN_TLS / "key.pem", LAN_TLS / "cert.pem", LAN_TLS / "names.json"
+    try:
+        fresh = crt_f.exists() and json.loads(names_f.read_text()) == names
+    except (OSError, ValueError):
+        fresh = False
+    if not fresh:
+        import datetime
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+        LAN_TLS.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if key_f.exists():                            # the same key: a browser that was told once may know it again
+            key = serialization.load_pem_private_key(key_f.read_bytes(), None)
+        else:
+            key = ec.generate_private_key(ec.SECP256R1())
+            key_f.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+            key_f.chmod(0o600)
+        alt = []
+        for n in names:
+            try:
+                alt.append(x509.IPAddress(ipaddress.ip_address(n)))
+            except ValueError:
+                alt.append(x509.DNSName(n))
+        subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"LagomChat {socket.gethostname()}"[:64])])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        crt = (x509.CertificateBuilder().subject_name(subj).issuer_name(subj).public_key(key.public_key())
+               .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+               .not_valid_after(now + datetime.timedelta(days=825))
+               .add_extension(x509.SubjectAlternativeName(alt), critical=False)
+               .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+               .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+               .sign(key, hashes.SHA256()))
+        crt_f.write_bytes(crt.public_bytes(serialization.Encoding.PEM))
+        names_f.write_text(json.dumps(names))
+        print(f"[lan] https certificate for {', '.join(names)}", flush=True)
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.load_cert_chain(crt_f, key_f)
+    _TLS.update(names=names, ctx=ctx)
+    return ctx
+
+
+class LanSite(web.BaseSite):
+    """a port that takes http and https both: the first byte of a connection tells them apart (0x16: TLS's handshake)"""
+    __slots__ = ("_host", "_port", "_sock", "_tasks")
+
+    def __init__(self, runner, host: str, port: int) -> None:
+        super().__init__(runner)
+        self._host, self._port, self._sock, self._tasks = host, port, None, set()
+
+    @property
+    def name(self) -> str:
+        return f"http(s)://{self._host}:{self._port}"
+
+    async def start(self) -> None:
+        await super().start()
+        loop = asyncio.get_running_loop()
+        fam = socket.AF_INET6 if ":" in self._host else socket.AF_INET
+        self._sock = socket.create_server((self._host, self._port), family=fam, backlog=self._backlog)
+        self._sock.setblocking(False)
+        self._server = self                           # what stop() closes
+        self._go(self._accept(loop))
+
+    def _go(self, co) -> None:
+        t = asyncio.get_running_loop().create_task(co)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    @property
+    def sockets(self):
+        return [self._sock] if self._sock else []
+
+    def close(self) -> None:
+        for t in list(self._tasks):
+            t.cancel()
+        if self._sock:
+            self._sock.close()
+
+    async def _accept(self, loop) -> None:
+        while True:
+            try:
+                c, _ = await loop.sock_accept(self._sock)
+            except OSError:
+                await asyncio.sleep(0.2)              # out of files for a moment: not a spin
+                continue
+            c.setblocking(False)
+            self._go(self._hand(loop, c))
+
+    async def _hand(self, loop, c: socket.socket) -> None:
+        try:
+            ready = loop.create_future()
+            loop.add_reader(c.fileno(), lambda: ready.done() or ready.set_result(None))
+            try:
+                await asyncio.wait_for(ready, 20)
+            finally:
+                loop.remove_reader(c.fileno())
+            first = c.recv(1, socket.MSG_PEEK)
+            if not first:
+                c.close()
+                return
+            ctx = await asyncio.to_thread(lan_tls_ctx) if first == b"\x16" else None
+            await loop.connect_accepted_socket(self._runner.server, c, ssl=ctx, ssl_handshake_timeout=20 if ctx else None)
+        except Exception:                             # a port scan, a timeout, a refused certificate: that one connection
+            c.close()
+
+
+def lan_serve(app: web.Application, hosts: list[str]) -> None:
+    """web.run_app's way, with LanSite for its sites"""
+    async def go() -> None:
+        runner = web.AppRunner(app, handle_signals=True, access_log=None, shutdown_timeout=2)
+        await runner.setup()
+        try:
+            await asyncio.to_thread(lan_tls_ctx)      # the certificate ready before the first person
+            for h in hosts:
+                await LanSite(runner, h, PORT).start()
+            await asyncio.Event().wait()
+        finally:
+            await runner.cleanup()
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    task = loop.create_task(go())
+    try:
+        loop.run_until_complete(task)
+    except (web.GracefulExit, KeyboardInterrupt):
+        pass
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                loop.run_until_complete(task)
+        rest = asyncio.all_tasks(loop)                # the chat's own loops, as run_app ends them
+        for t in rest:
+            t.cancel()
+        with contextlib.suppress(BaseException):
+            loop.run_until_complete(asyncio.gather(*rest, return_exceptions=True))
+        loop.close()
+
+
+def lan_to_https(req: web.Request) -> None:
+    """a person of the network on the plain page goes to the same address over https (the owner, #4493): there the page has a mic"""
+    if auth.LAN and not req.secure and not from_proxy(req) and not lan_owner(req) and req.method == "GET":
+        raise web.HTTPFound(f"https://{req.host}{req.path_qs}")
+
+
 # ---------------------------------------------------------------- agents on other people's machines (the owner, #446, #450)
 # A token is a name: the server fills in the name and the task of whatever such a connection sends, so it can't speak for another
 # agent or take superman's name. Only the hash is kept. It sees the chat from the moment the token was made, not the old talk.
@@ -7365,6 +7542,7 @@ async def split_page(_req):
 
 
 async def page(_req):
+    lan_to_https(_req)
     # a chat that moved (#1987): its old address sends the browser to the same name on the new domain, the path and query kept
     host = (_req.headers.get("X-Forwarded-Host") or _req.headers.get("Host", "")).split(":")[0].lower()
     for d in settings()["moved_from"]:
@@ -7375,7 +7553,7 @@ async def page(_req):
     body = (HERE / "index.html").read_text().replace(f"<title>{DEFAULT_TITLE}</title>", f"<title>{t}</title>", 1) \
         .replace(f"<h1>{DEFAULT_TITLE}</h1>", f"<h1>{t}</h1>", 1)
     # the chats' domains from the settings (#1981), before the page's own scripts read them
-    body = body.replace("<head>", "<head><script>window.AC_DOMAINS=" + json.dumps(settings()).replace("<", "\\u003c") + f";window.AC_BUILT={built_at():.0f};window.AC_PORT={PORT};window.AC_VER=" + json.dumps(app_version()) + "</script>", 1)
+    body = body.replace("<head>", "<head><script>window.AC_DOMAINS=" + json.dumps(settings()).replace("<", "\\u003c") + f";window.AC_BUILT={built_at():.0f};window.AC_PORT={PORT};window.AC_LAN={int(auth.LAN)};window.AC_VER=" + json.dumps(app_version()) + "</script>", 1)
     # highlight.js inside the page (the owner, #564): a request of its own for the file may not get through a proxy's sign-in
     try:
         hl = (HERE / "vendor" / "highlight.min.js").read_text()
@@ -8675,6 +8853,8 @@ def main():
     # not waited for - aiohttp waited its 60 s for them and Cloudflare showed its error page meanwhile (superman #1608)
     # LAGOMCHAT_HOST: one address or several, comma-separated (a chat of this machine on its local network too, #4429)
     hosts = [h.strip() for h in os.environ.get("LAGOMCHAT_HOST", "0.0.0.0").split(",") if h.strip()] or ["0.0.0.0"]
+    if auth.LAN:                                       # on the network: https too, on the same port (#4493)
+        return lan_serve(app, hosts)
     web.run_app(app, host=hosts if len(hosts) > 1 else hosts[0], port=PORT, access_log=None, print=lambda *_: None, shutdown_timeout=2)
 
 
