@@ -443,9 +443,16 @@ def model_name(mid: str) -> str:
     return m.group(1).capitalize() + " " + m.group(2) + (f".{m.group(3)}" if m.group(3) else "")
 
 
+_TRANSLIT = str.maketrans({**dict(zip("абвгдезийклмнопрстуфыэіўґ", "abvgdezijklmnoprstufyeiwg")),
+                           "ё": "yo", "ж": "zh", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ю": "yu", "я": "ya",
+                           "ї": "yi", "є": "ye", "ъ": "", "ь": ""})
+
+
 def name_of(title: str) -> str:
-    """a session's name as a chat name: what is not a letter, a digit, '.' or '_' becomes '-' ("Chat UI/UX" -> Chat-UI-UX)"""
-    return re.sub(r"[^\w.]+", "-", title).strip("-.")[:32].strip("-.")
+    """a session's name as a chat name: Latin letters, digits, '_' and '-' alone (the owner, #4654) - Cyrillic spelled in Latin,
+    anything else becomes '-' ("Chat UI/UX" -> Chat-UI-UX, "Подстрекатель" -> Podstrekatel)"""
+    t = "".join(c.lower().translate(_TRANSLIT).capitalize() if c.isupper() else c.translate(_TRANSLIT) for c in title)
+    return re.sub(r"[^A-Za-z0-9_]+", "-", t).strip("-")[:32].strip("-")
 
 
 def funny_name(task: str, salt: int = 0) -> str:

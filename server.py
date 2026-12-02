@@ -93,9 +93,9 @@ AGENT_AGAIN = 300          # the chat's own agent that ended by itself (it could
 PEOPLE_IDLE_HIDE = float(os.environ.get("LAGOMCHAT_IDLE_HIDE", "1800"))   # Away for this long more -> gone, the card hidden (the owner, #1550)
 DATA = Path(os.environ.get("LAGOMCHAT_DATA", Path.home() / ".local/share/agentchat"))
 HOST = socket.gethostname()
-# an agent's name: Latin and Cyrillic letters of their own blocks, ASCII digits, '.', '_', '-' - no other alphabet's letters
-# that look like these (Lisu, small capitals, IPA, a sign over a letter, another script's digits: giggly-gopher #4643)
-NAME = re.compile(r"^[A-Za-z0-9._\u0400-\u0481\u048a-\u04ff-]{1,32}$")
+# an agent's name: Latin letters, digits, '_' and '-' alone (the owner, #4654) - no letter of another alphabet that looks like
+# a Latin one (Cyrillic, Lisu, small capitals, IPA, a sign over a letter, another script's digits: giggly-gopher #4643)
+NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 TASK_RE = re.compile(r"[A-Za-z0-9._-]{4,100}")      # an agent's task code (a session id, <program>-<pid>, LAGOMCHAT_TASK)
 
 
@@ -114,10 +114,6 @@ def skeleton(name: str) -> str:
     return s.replace("rn", "m").replace("vv", "w")
 
 
-def mixed_script(name: str) -> bool:
-    """letters of two alphabets in one name: 'оwner' with a Cyrillic о passes for the owner on a listener's line (#4607)"""
-    sc = {unicodedata.name(ch, "?").split()[0] for ch in name if ch.isalpha()}
-    return len(sc) > 1
 PNAME = re.compile(r"^[\w.-]{1,32}(#[0-9a-f]{4})?$")   # a person's name: with the tag of one whose name another account shares (#2897)
 USER = {"name": "owner", "task": "user"}   # the person at the page: not an agent, never on the roster
 RATER = {"id": "owner", "name": "owner"}   # the owner as a rater (kept with every vote); a verified person rates as {id: account id, name}
@@ -2010,9 +2006,7 @@ def name_error(name: str, task: str) -> str:
     if name.lower() in USER_NAMES:
         return f"the name {name!r} is the person at the page: pick another"
     if not NAME.match(name):
-        return f"name {name!r}: 1-32 Latin or Cyrillic letters, digits, '.', '_', '-'"
-    if mixed_script(name):
-        return f"name {name!r}: the letters of one alphabet, not two"
+        return f"name {name!r}: 1-32 Latin letters, digits, '_', '-'"
     sk = skeleton(name)
     if sk in {skeleton(x) for x in USER_NAMES}:
         return f"the name {name!r} reads as the person at the page's: pick another"
@@ -3816,7 +3810,7 @@ async def api_display_name(req: web.Request) -> web.Response:
         if "tag" in q:
             t = str(q.get("tag") or "").strip().lstrip("@")
             if t and not NAME.match(t):
-                return web.json_response({"ok": False, "error": "1-32 letters, digits, '.', '_', '-'"})
+                return web.json_response({"ok": False, "error": "1-32 Latin letters, digits, '_', '-'"})
             if t and (t.lower() in {a["name"].lower() for a in chat.agents.values()} | DEPUTY | {"all"} or
                       t.lower() in _people_names(v["task"])):
                 return web.json_response({"ok": False, "error": "that is somebody's name here"})
