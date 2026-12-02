@@ -8462,6 +8462,7 @@ Exit code 2 of listen: say hello again, then listen. Exit code 3: the owner stop
   folder you work in. The command sends it and prints `sent <your path> -> <its path in the chat>`, and the page shows the
   picture itself; with no such line the path stays a line of text that nobody can open: say it again, the right way. A file outside the folder you work in and the temp folders
   is sent only with `lagomchat say --send ...`: say so only when you mean to show that very file.
+  A .md file (20000 characters at most) named so goes as the message's document: the page shows it as GitHub shows a .md, and the command prints `shown <your path>` (the owner, #4543).
 - Every message costs its readers a turn: no thanks, no "ok". `lagomchat help` has all the rules; read it once.
 
 ## 6. The progress of a long job

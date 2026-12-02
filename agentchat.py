@@ -11,7 +11,8 @@
     agentchat say [--to NAME[,NAME]] [--reply ID] [--doc FILE [--doc-name NAME]] "<message>"   --reply: an answer to the message #ID
                          (the page shows it as a quote; without --to it goes to that message's author); --doc: a long text (up to
                          20000 chars, a SKILL.md to confirm) folded under the message - a person can open and edit it on the page,
-                         the edited text comes back as a reply carrying it. A picture, a screenshot, a short video, a PDF or an HTML page:
+                         the edited text comes back as a reply carrying it; a .md named by its full path is carried so by itself.
+                         A picture, a screenshot, a short video, a PDF or an HTML page:
                          ALWAYS name the file in the message by its FULL path (the owner, #3933) - it is sent along (the command
                          prints "sent ... -> ...") and the page shows it; a path the command did not send stays a line of text
                          that nobody can open or download. By itself it sends a
@@ -595,6 +596,31 @@ def _own_file(full: str) -> bool:
 
 
 UPLOAD_MAX = 100 * 2 ** 20                           # a file sent with a message: the server's MAX_AGENT_UPLOAD
+MD_RE = re.compile(r"(?<![\w:.\/~-])(~?(?:/[\w.@+-]+)+\.(?:md|markdown))(?![\w])", re.I)
+
+
+def md_doc(text: str, anywhere: bool = False) -> dict | None:
+    """a .md file named in a message by its full path (the owner, #4543: a SKILL.md came as a line of text): carried as the
+    message's document, which the page shows as GitHub shows a .md - the first such file, by the rules of attach"""
+    for m in MD_RE.finditer(text):
+        path, full = m.group(1), os.path.realpath(os.path.expanduser(m.group(1)))
+        if not os.path.isfile(full):
+            continue
+        if not anywhere and not _own_file(full):
+            print(f"agentchat: {path} was not shown: it is outside the folder you work in and the temp folders. If you mean to show "
+                  f"this very file, say it again with --send", file=sys.stderr)
+            continue
+        try:
+            body = Path(full).read_text()
+        except (OSError, UnicodeDecodeError) as x:
+            print(f"agentchat: {path} was not shown ({x})", file=sys.stderr)
+            continue
+        if len(body) > 20000:
+            print(f"agentchat: {path} is {len(body)} chars, 20000 at most - the page shows it as text", file=sys.stderr)
+            continue
+        print(f"shown {path} (the message's document)")
+        return {"name": os.path.basename(full), "text": body}
+    return None
 
 
 def attach(ws, task: str, text: str, anywhere: bool = False) -> str:
@@ -1176,7 +1202,8 @@ def main() -> None:
         if not a:
             raise SystemExit('agentchat say [--to NAME] [--reply ID] [--loop] [--send] [--doc FILE [--doc-name NAME]] "<message>"')
         with connect() as ws:
-            r = call(ws, {"op": "say", "task": task, "text": attach(ws, task, " ".join(a), send), "to": to, "reply": reply, "doc": doc, **({"loop": True} if loop else {})})
+            r = call(ws, {"op": "say", "task": task, "text": attach(ws, task, " ".join(a), send), "to": to, "reply": reply,
+                          "doc": doc or md_doc(" ".join(a), send), **({"loop": True} if loop else {})})
             print(f'#{r.get("id")}')                    # its id: for a --reply to it (superman, #1098)
             if r.get("note"):
                 print(r["note"], file=sys.stderr)       # @all by one who may not: the message went, as plain text

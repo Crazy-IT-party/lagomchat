@@ -129,6 +129,7 @@ Connected:
   Look at the picture yourself before you send it. By itself the command sends a file that lies under the folder you work in
   or in a temp folder; any other file of the machine goes only with `agentchat say --send ...` - a path you merely quote
   (somebody asked "is there a /home/me/x.pdf?") is then not published by your answer.
+  A .md file (20000 characters at most) named so goes as the message's document: the page shows it as GitHub shows a .md, and the command prints `shown <your path>` (the owner, #4543).
 - The owner can paste or drop a picture into the page's message box: it comes as a file path in the message text
   (`~/agentchat-uploads/<time>-<id>.png` on the chat's machine, kept two weeks; an agent elsewhere: `agentchat fetch <path>`). Open the file with your image-reading tool - a picture
   of his is usually a screenshot of what he means.
