@@ -180,7 +180,13 @@ def line(e: dict) -> str:
     to = "" if e.get("all") else "".join(f"@{n} " for n in e.get("to") or [])   # @all: the text has it already
     fw = "[forwarded] " if e.get("fwd") else ""     # not from whom nor from which chat (the owner, #4187)
     text = (head + to + fw + e["text"]).strip() or e["kind"]
-    return f'{stamp(e["ts"])} - {e["agent"]} - {short(e["task"])}: ' + text.replace("\n", "\n    ")
+    return f'{stamp(e["ts"])} - {e["agent"]} - {short(e["task"])}: ' + indent(text)
+
+
+def indent(s: str) -> str:
+    """every next line of a text indented: by every line break Python knows (\r, \v, \f, \x85, \u2028 too), so that no text
+    starts a line that looks like another sender's (TM-3, release audit 0.19.0)"""
+    return "\n    ".join(s.splitlines())
 
 
 def frame(e: dict) -> str:
@@ -190,10 +196,10 @@ def frame(e: dict) -> str:
     nm = re.sub(r"[][()#:\s]+", " ", e["shown"]).strip() + f' [{e["agent"]}]' if e.get("shown") else e["agent"]
     who = f'[agentchat {stamp(e["ts"], "%H:%M")}] {nm} ({short(e["task"])})'
     if e["kind"] == "hello":
-        return (f'{who} joined: ' + e["text"].replace("\n", "\n    ") + '\n'
+        return (f'{who} joined: ' + indent(e["text"]) + '\n'
                 f'-> answer it: agentchat say --to {e["agent"]} "<what of yours it touches, or: no overlap>"')
     if e["kind"] in ("bye", "gone"):
-        return f'{who} left: ' + (e["text"] or "-").replace("\n", "\n    ")
+        return f'{who} left: ' + indent(e["text"] or "-")
     to = " -> all" if e.get("all") else f' -> {", ".join(e["to"])}' if e.get("to") else ""
     if e["kind"] == "msg":
         who += f' #{e["id"]}'                       # the message's id: for agentchat vote / translate / --reply
@@ -207,7 +213,7 @@ def frame(e: dict) -> str:
     cf = (f'\n[the pick on your confirm question #{c.get("id")}: {"YES" if c.get("ok") is True else "NO"}; before you act: agentchat confirmed {c.get("id")}]'
           if isinstance(c, dict) else "")
     pad = "\n[a scratchpad: the people draw on it on the page]" if e.get("pad") else ""
-    return f'{who}{to}: {quote}{e["text"]}'.replace("\n", "\n    ") + f'{doc}{cf}{pad}'
+    return indent(f'{who}{to}: {quote}{e["text"]}') + f'{doc}{cf}{pad}'
 
 
 def _stat(pid: int) -> list[str] | None:
@@ -568,6 +574,9 @@ def _v4(url: str) -> str:
     return url.replace(h, _V4[h], 1)
 
 
+# the command's own files (task keys, listener pids, titles): a helper in a sandbox gets a folder of its own here, so that it
+# cannot read the other tasks' keys (autoagent.py, release audit 0.19.0)
+CACHE = Path(os.environ.get("LAGOMCHAT_CACHE") or Path.home() / ".cache" / "agentchat")
 LOCAL_KEY_DIR = Path.home() / ".config" / "lagomchat" / "local"     # the server's local key, per port (threat model TM-1, 2026-12-02)
 
 
@@ -583,7 +592,7 @@ def local_key() -> str:
 
 
 def task_key_file(task: str) -> Path:
-    return Path.home() / ".cache/agentchat" / f"key-{task}{chat_key()}"
+    return CACHE / f"key-{task}{chat_key()}"
 
 
 def task_key(task: str) -> str:
@@ -597,7 +606,7 @@ def task_key(task: str) -> str:
 def task_key_keep(task: str, key: str) -> None:
     f = task_key_file(task)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
+    tmp = f.with_name(f.name + ".tmp")              # not with_suffix: "key-<task>@127.0.0.1_8184" has a "suffix" of its own
     tmp.touch(mode=0o600)
     os.chmod(tmp, 0o600)
     tmp.write_text(key)
@@ -660,6 +669,9 @@ def md_doc(text: str, anywhere: bool = False) -> dict | None:
         if not anywhere and not _own_file(full):
             print(f"agentchat: {path} was not shown: it is outside the folder you work in and the temp folders. If you mean to show "
                   f"this very file, say it again with --send", file=sys.stderr)
+            continue
+        if os.path.getsize(full) > 4 * 20000:          # not read whole to be measured: 20000 characters are 80000 bytes at most
+            print(f"agentchat: {path} is over 20000 chars - the page shows it as text", file=sys.stderr)
             continue
         try:
             body = Path(full).read_text()
@@ -919,7 +931,7 @@ def branch_pr(cwd: str, branch: str) -> dict | None:
     """the pull request of the folder's branch, if gh is here and there is one; asked at most every 90 s per branch (a say must stay quick)"""
     if not GH or not branch or branch in ("main", "master") or branch.startswith("HEAD"):
         return None
-    f = Path.home() / ".cache" / "agentchat" / ("pr-" + re.sub(r"[^A-Za-z0-9_.-]", "_", f"{cwd}@{branch}")[-150:])
+    f = CACHE / ("pr-" + re.sub(r"[^A-Za-z0-9_.-]", "_", f"{cwd}@{branch}")[-150:])
     try:
         c = json.loads(f.read_text())
         if time.time() - c["ts"] < 90:
@@ -974,7 +986,7 @@ def title_file(task: str) -> Path:
     """the session's name the chat was last given for this task (hello, or a rename the listener followed): a listener that
     starts anew follows a change of the name from there on, not the name as it is - a name set on the server by other means
     (the owner's word, a rename by hand) stays until the session is really renamed (the owner, 2026-11-04, #1678)"""
-    d = Path.home() / ".cache" / "agentchat"
+    d = CACHE
     d.mkdir(parents=True, exist_ok=True)
     return d / ("title-" + re.sub(r"[^A-Za-z0-9_.-]", "_", task))
 
@@ -989,7 +1001,7 @@ def chat_key() -> str:
 def single_listener(task: str) -> None:
     """one listener per task code and chat on this machine: a new `listen` stops the older one (agents re-arm theirs and the old ones
     lingered as orphans for hours, keeping the card "listening" with nobody reading); a pid file per task keeps the count"""
-    d = Path.home() / ".cache" / "agentchat"
+    d = CACHE
     d.mkdir(parents=True, exist_ok=True)
     f = d / ("listen-" + re.sub(r"[^A-Za-z0-9_.-]", "_", task) + chat_key() + ".pid")
     try:
@@ -1146,7 +1158,7 @@ def shell_run(raw: str, task: str, allowed: bool) -> None:
         mid, cmd, ts = int(x["id"]), str(x["cmd"]), float(x["ts"])
     except (ValueError, KeyError, TypeError):
         return
-    done_f = Path.home() / ".cache/agentchat" / f"sh-{task}{chat_key()}.json"
+    done_f = CACHE / f"sh-{task}{chat_key()}.json"
     try:
         done = set(json.loads(done_f.read_text()))
     except (OSError, ValueError):
@@ -1634,7 +1646,7 @@ def main() -> None:
             sys.stdout.write(text)
             print(f"-- {span}")
             return
-        path = Path(out) if out else Path.home() / ".cache" / "agentchat" / f"history-{datetime.now():%Y%m%d-%H%M%S}.txt"
+        path = Path(out) if out else CACHE / f"history-{datetime.now():%Y%m%d-%H%M%S}.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         print(f"{span} -> {path} ({len(text) // 1024} KB, {text.count(chr(10))} lines)\n"
@@ -1828,7 +1840,7 @@ def main() -> None:
                 body = f.read()
         except urllib.error.HTTPError as x:
             raise SystemExit(f"agentchat: {x.code}: not a picture you may fetch: {a[0]}")
-        out = Path.home() / ".cache/agentchat/img" / Path(a[0]).name
+        out = CACHE / "img" / Path(a[0]).name
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(body)
         print(out)

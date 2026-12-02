@@ -40,6 +40,7 @@ import sys
 import threading
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 QUIET = 0.4          # s without a new line from the listener: what it printed is one turn
@@ -82,16 +83,17 @@ def confined(name: str) -> bool:
     return bool(name) and name.lower() != "superman"
 
 
-def sandbox_settings(cwd: str) -> dict:
+def sandbox_settings(cwd: str, cache: Path, port: int) -> dict:
     """Claude Code's sandbox for a confined helper: its bash reads and writes its folder only (and what the chat's command
-    needs: python's packages, the chat's local key, the task keys), the network only to this machine; outside the folder its
-    Read / Edit / Write ask, and a headless session's question is a no. Proven on a live claude (2026-12-02): ~/.ssh, a file
-    in the home folder, curl to the internet refused, `lagomchat hello / say` working"""
+    needs: python's packages, this chat's local key, its own folder of the command's files - not the other tasks' keys, the
+    release audit of 0.19.0), the network only to this machine; outside the folder its Read / Edit / Write ask, and a
+    headless session's question is a no. Proven on a live claude (2026-12-02): ~/.ssh, a file in the home folder, curl to
+    the internet refused, `lagomchat hello / say` working"""
     h = Path.home()
-    reads = [cwd, *(str(h / d) for d in ("Library/Python", ".local/bin", ".local/lib", ".config/lagomchat/local", ".cache/agentchat",
-                                         "anaconda3") if (h / d).exists())]
+    reads = [cwd, str(cache), str(h / ".config/lagomchat/local" / str(port)),
+             *(str(h / d) for d in ("Library/Python", ".local/bin", ".local/lib", "anaconda3") if (h / d).exists())]
     return {"sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
-                        "filesystem": {"denyRead": [str(h)], "allowRead": reads, "allowWrite": [str(h / ".cache/agentchat")]},
+                        "filesystem": {"denyRead": [str(h)], "allowRead": reads, "allowWrite": [str(cache)]},
                         "network": {"allowLocalBinding": True, "allowedDomains": ["127.0.0.1", "localhost"]}},
             "permissions": {"deny": ["WebSearch", "WebFetch"]}}
 
@@ -154,13 +156,19 @@ class Agent:
         self.box = confined(a.name)
         if self.box and self.prog == "pi":
             raise SystemExit("autoagent: pi has no sandbox, and a helper other than superman works in its folder only (#4579)")
-        if self.box:
-            (Path.home() / ".cache/agentchat").mkdir(parents=True, exist_ok=True)
+        # a confined helper's command keeps its files (its task key) in a folder of its own, the only one of them it may read
+        self.cache = Path.home() / ".cache/agentchat/box" / self.sid if self.box else None
+        if self.cache:
+            self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.env["LAGOMCHAT_CACHE"] = str(self.cache)
         if self.prog == "claude":
-            mode = "acceptEdits" if self.box and a.mode in ("bypassPermissions", "dontAsk") else a.mode
+            # a confined helper: a mode that asks (a question is a no) or takes edits in its folder, never one that decides alone
+            mode = a.mode if not self.box or a.mode in ("default", "acceptEdits", "plan") else "acceptEdits"
             argv = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--name", a.name or "superman", "--session-id", self.sid, "--permission-mode", mode]
-            argv += ["--settings", json.dumps(sandbox_settings(os.path.realpath(a.cwd or os.getcwd()))), "--strict-mcp-config"] if self.box else []
+            port = urlsplit(a.url).port or 80
+            argv += ["--settings", json.dumps(sandbox_settings(os.path.realpath(a.cwd or os.getcwd()), self.cache, port)),
+                     "--strict-mcp-config"] if self.box else []
             argv += ["--model", a.model] if a.model else []
             argv += ["--effort", a.effort] if a.effort else []
             self.claude = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env, cwd=a.cwd or None)
@@ -208,7 +216,8 @@ class Agent:
             argv += ["-c", f"model_reasoning_effort={a.effort}"] if a.effort else []
             return argv + ([self.thread] if self.thread else []) + ["--", text]
         if self.prog == "cursor":
-            argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust", "--approve-mcps", "--sandbox", "enabled" if self.box else "disabled"]
+            argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust",
+                    *(["--sandbox", "enabled"] if self.box else ["--approve-mcps", "--sandbox", "disabled"])]   # a helper: no MCP servers
             argv += ["--model", a.model] if a.model else []
             argv += ["--resume", self.thread] if self.thread else []
             return argv + ["--", text]
