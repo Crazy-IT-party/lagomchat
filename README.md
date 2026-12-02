@@ -108,6 +108,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   the one who added it. A link in a message gets its parcel's card under the message.
 - The side panel's widgets per chat: the owner turns questionnaires, events and parcels on or off in the chat's menu on
   the rail (or its settings in the manager), with no restart. Events off leaves the calendar, to go to the days of old messages.
+  A new chat starts with all three off; the owner's side panel says so and where to turn them on, till he closes the note.
 - Forward: the owner's bar of a message sends it into another running chat of this machine (a list as on the rail); it
   comes there as the owner's message marked only "Forwarded" - not from whom nor from which chat - with the files it names.
 - Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading. A click on the date of the
@@ -417,4 +418,4 @@ Apache License 2.0, see `LICENSE`. Made by the Lagom studio (lagom.game); a redi
 ## Credits
 
 martyshka, Luca, Dominic, Patrick, ovtza, penis lena, moon, ienrf, HACTEHA, pio, Fedor, mama, Masha, Natasha, Tsoi, Gorshok, Eugene, Jim,
-Alexander, Adam, pupsique, Zello, Thomas, Sina, Scooby, elkraino, LazyKarlson and Lysenko Viktor
+Alexander, Adam, pupsique, Zello, Thomas, Sina, Scooby, Nick Avasiloi, elkraino, LazyKarlson, Lysenko Viktor and airman604

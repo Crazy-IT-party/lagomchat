@@ -12,7 +12,7 @@
     chats.py icon <slug> [--text <1-3 letters>] [--color <#rrggbb>] [--img <png/jpg/webp file> | --noimg] [--bg <#rrggbb | "">]
                                           the chat's round icon on the rail: a monogram in a colour, or a picture
     chats.py features <slug> [--off <surveys,events,parcels | "">]
-                                          the side panel's widgets the chat goes without (none named: all on); alone: what is off
+                                          the side panel's widgets the chat goes without (none named: all on; a new chat: all off); alone: what is off
     chats.py delete <slug>                stop it, take away its Cloudflare apps, route and DNS name and its LaunchAgent; its conf
                                           and data go to ~/.local/share/agentchat-deleted/<slug>-<time> (not erased)
     add --json to any: the answer as JSON (the page's sidebar uses it)
@@ -236,7 +236,7 @@ def create(title: str, slug: str, imp: str = "") -> dict:
     conf, data = lagomcfg.CFG_DIR / "chats" / slug / "conf", lagomcfg.CFG_DIR / "chats" / slug / "data"   # this working copy's (#2022)
     if conf.exists() or data.exists():
         raise Fail(f"{conf} or {data} exists already")
-    c = {**lagomcfg.CHAT_DEFAULTS, "title": title, "host": host, "port": port, "conf": str(conf), "data": str(data),
+    c = {**lagomcfg.CHAT_DEFAULTS, **json.loads(json.dumps(lagomcfg.NEW_CHAT)), "title": title, "host": host, "port": port, "conf": str(conf), "data": str(data),
          "created": round(time.time()), "zone": zone, "auth": True,
          **{k: main[k] for k in ("reserved_names", "giphy_token") if main.get(k)}}   # as the main chat (was: its files copied)
     reg[slug] = c

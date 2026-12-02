@@ -576,6 +576,9 @@
   .cev.sv .svrow button.go:disabled { opacity: .45; cursor: default; }
   /* the parcels (the owner, #21947): a card for each tracking number, what its carrier's page says now */
   #pkSec { flex: 1 1 100%; min-width: 0; }
+  #featNote { flex: 1 1 100%; min-width: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--muted); }
+  #featNote[hidden] { display: none; } #featNote span { flex: 1; }
+  #featNote button { flex: none; display: flex; padding: 2px; color: var(--muted); background: none; border: 0; cursor: pointer; } #featNote button:hover { color: var(--text); }
   #pkHead { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; } #pkHead h2 { margin: 0; }
   #pkHead button { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 6px; padding: 4px; display: inline-flex; align-items: center; }
   #pkHead button:hover { background: rgba(127,127,127,.18); color: var(--text); }
@@ -1700,7 +1703,7 @@
     /* who is here: one row of chips to scroll sideways (a tap filters), not a tall block */
     .body { display: flex; flex-direction: column; }
     aside { order: -1; border: 0; border-bottom: 1px solid var(--line); padding: 8px 14px; max-height: none; overflow: visible; }
-    html:not(.sideopen) aside h2, html:not(.sideopen) #agsort, html:not(.sideopen) #ppsort, html:not(.sideopen) #calSec, html:not(.sideopen) #svSec, html:not(.sideopen) #pkSec { display: none; }   /* a phone: who is here is one row of chips, the calendar is a page of its own, opened from the header's list (the owner, #3429) */
+    html:not(.sideopen) aside h2, html:not(.sideopen) #agsort, html:not(.sideopen) #ppsort, html:not(.sideopen) #calSec, html:not(.sideopen) #svSec, html:not(.sideopen) #pkSec, html:not(.sideopen) #featNote { display: none; }   /* a phone: who is here is one row of chips, the calendar is a page of its own, opened from the header's list (the owner, #3429) */
     /* the calendar and its events on a phone (the owner, #3429): a page of their own over the chat, opened from the header's list */
     html.calopen, html.calopen body { overflow: hidden !important; }
     html.calopen aside, html.calopen .body.writing aside { display: block !important; position: fixed; inset: 0; z-index: 50; order: 0; margin: 0; padding: calc(10px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; }
@@ -1956,7 +1959,7 @@
     <div id="log"><div id="ytGap"></div><div id="pinBar" hidden></div><div id="swalk" class="sres" hidden></div><button class="more" id="older" hidden>Load older</button><div id="dayPill"><button type="button" class="up" title="To the first message (loads the whole history you may see)" aria-label="To the first message">↑</button><span class="lb"></span></div><div id="evs"></div><div id="pttLive"></div><button id="newer">New messages ↓</button></div>
     <div id="resz" role="separator" aria-orientation="vertical" title="Drag to resize the side panel (double click: reset)"></div>
     <div id="rail" role="group" aria-label="People and agents"></div>
-    <aside><button type="button" id="sideClose"></button><div id="roster"><section id="people" hidden><div class="sortline"><h2 id="peopleH" class="fh" data-fold="roster" role="button" tabindex="0">People</h2><div id="ppsort" role="group" aria-label="Sort the people"><button type="button" data-s="points" title="Most points first">Points</button><button type="button" data-s="type" title="The owner first, then the others">Type</button><button type="button" data-s="active" title="The latest to say something first">Active</button></div><div id="pplRow"><span>Show in the log</span><details class="pick" id="ppl"><summary aria-label="People">All people</summary><div class="menu" id="pplMenu"></div></details></div></div><div id="peopleList"></div></section><section id="agentsSec"><div class="sortline"><h2 id="here">Agents</h2><div id="agsort" role="group" aria-label="Sort the agents"><button type="button" data-s="points" title="Most points first">Points</button><button type="button" data-s="type" title="By what they run in: Claude, Cursor, Codex, Gemini, Grok, pi, other">Type</button><button type="button" data-s="active" title="The latest to say or do something first">Active</button></div><div id="whoRow"><span>Show in the log</span><details class="pick" id="who"><summary aria-label="Agents">All agents</summary><div class="menu" id="whoMenu"></div></details></div></div><div id="agents"></div></section></div><div id="wdgs"><section id="svSec" hidden><div id="svHead"></div><div id="svFormBox"></div><div id="svList"></div></section><section id="pkSec" hidden><div id="pkHead"></div><div id="pkFormBox"></div><div id="pkList"></div></section><section id="calSec" hidden><button type="button" id="calClose"></button><div id="calHead"><h2 class="fh" data-fold="cal" role="button" tabindex="0">Events</h2></div><div id="cal"></div><div id="calFormBox"></div><div id="calList"></div></section></div></aside>
+    <aside><button type="button" id="sideClose"></button><div id="roster"><section id="people" hidden><div class="sortline"><h2 id="peopleH" class="fh" data-fold="roster" role="button" tabindex="0">People</h2><div id="ppsort" role="group" aria-label="Sort the people"><button type="button" data-s="points" title="Most points first">Points</button><button type="button" data-s="type" title="The owner first, then the others">Type</button><button type="button" data-s="active" title="The latest to say something first">Active</button></div><div id="pplRow"><span>Show in the log</span><details class="pick" id="ppl"><summary aria-label="People">All people</summary><div class="menu" id="pplMenu"></div></details></div></div><div id="peopleList"></div></section><section id="agentsSec"><div class="sortline"><h2 id="here">Agents</h2><div id="agsort" role="group" aria-label="Sort the agents"><button type="button" data-s="points" title="Most points first">Points</button><button type="button" data-s="type" title="By what they run in: Claude, Cursor, Codex, Gemini, Grok, pi, other">Type</button><button type="button" data-s="active" title="The latest to say or do something first">Active</button></div><div id="whoRow"><span>Show in the log</span><details class="pick" id="who"><summary aria-label="Agents">All agents</summary><div class="menu" id="whoMenu"></div></details></div></div><div id="agents"></div></section></div><div id="wdgs"><section id="featNote" hidden></section><section id="svSec" hidden><div id="svHead"></div><div id="svFormBox"></div><div id="svList"></div></section><section id="pkSec" hidden><div id="pkHead"></div><div id="pkFormBox"></div><div id="pkList"></div></section><section id="calSec" hidden><button type="button" id="calClose"></button><div id="calHead"><h2 class="fh" data-fold="cal" role="button" tabindex="0">Events</h2></div><div id="cal"></div><div id="calFormBox"></div><div id="calList"></div></section></div></aside>
   </div>
   <form class="compose" id="compose" autocomplete="off">
     <div id="caps" hidden aria-live="off"></div>
@@ -2482,6 +2485,7 @@ const I18N_ROWS = [
   ['Title', 'Название', 'Název', 'Titel', 'Назва', 'Назва', 'Título', 'Titel'],
   ['Subdomain', 'Поддомен', 'Subdoména', 'Subdomain', 'Піддомен', 'Паддамен', 'Subdominio', 'Underdomän'],
   ['Widgets', 'Виджеты', 'Widgety', 'Widgets', 'Віджети', 'Віджэты', 'Widgets', 'Widgetar'],
+  ["{what}: off in this chat. Turn them on in the chat's settings: click its icon in the list of chats on the left.", '{what}: выключено в этом чате. Включить можно в настройках чата: нажми на его значок в списке чатов слева.', '{what}: v tomto chatu vypnuto. Zapnout je lze v nastavení chatu: klikni na jeho ikonu v seznamu chatů vlevo.', '{what}: in diesem Chat aus. Einschalten in den Einstellungen des Chats: klicke links in der Chatliste auf sein Symbol.', '{what}: вимкнено в цьому чаті. Увімкнути можна в налаштуваннях чату: натисни на його значок у списку чатів ліворуч.', '{what}: выключана ў гэтым чаце. Уключыць можна ў наладах чата: націсні на яго значок у спісе чатаў злева.', '{what}: desactivado en este chat. Actívalos en los ajustes del chat: haz clic en su icono en la lista de chats de la izquierda.', '{what}: avstängt i den här chatten. Slå på dem i chattens inställningar: klicka på dess ikon i chattlistan till vänster.'],
   ['Calendar', 'Календарь', 'Kalendář', 'Kalender', 'Календар', 'Каляндар', 'Calendario', 'Kalender'],
   ['Parcels', 'Посылки', 'Zásilky', 'Pakete', 'Посилки', 'Пасылкі', 'Paquetes', 'Paket'],
   ['This is turned off in this chat', 'В этом чате это выключено', 'V tomto chatu je to vypnuté', 'In diesem Chat ist das ausgeschaltet', 'У цьому чаті це вимкнено', 'У гэтым чаце гэта выключана', 'Está desactivado en este chat', 'Det är avstängt i den här chatten'],
@@ -6651,7 +6655,7 @@ function chatMenu(btn) {
     (c.main ? '' : (c.running ? `<button type="button" data-cop="stop">${svgI('stop', 15)}${esc(T('Stop'))}</button>` : `<button type="button" data-cop="start">${svgI('play', 15)}${esc(T('Start'))}</button>`) +
       `<button type="button" class="bad" data-cop="delask">${svgI('trash', 15)}${esc(T('Delete'))}</button>`) + `</div>` + chatBgRow(c) + chatFeatRow(c));
 }
-// the side panel's widgets this chat has (the owner, #4098): a box each, all on unless turned off here
+// the side panel's widgets this chat has (the owner, #4098): a box each; a new chat has them off (#4630)
 // events off: the calendar stays, to go to the days of old messages (the owner, #4165)
 const CH_FEATS = [['surveys', 'Questionnaires'], ['events', 'Events'], ['parcels', 'Parcels']];
 function chatFeatRow(c) {
@@ -7083,7 +7087,7 @@ const calText = e => e.sv ? e.sv.q : e.pk ? `${e.pk.label}: ${e.pk.status}` : e.
 const calMe = () => ME.role === 'owner' ? 'owner' : ME.name;
 // the open tab of an event that looks for its time: the person whose slots are shown; mine first
 const calTab = e => { const me = calMe(), v = e.voters || []; return v.includes(CAL.tab[e.id]) ? CAL.tab[e.id] : v.includes(me) ? me : v[0]; };
-function calLoad() { fetch('api/calendar', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.ok) { CAL.ev = d.events || []; if (d.offs) CAL.offs = d.offs; CAL.off = !!d.off; $('#calSec').hidden = false; calPaint(); } }).catch(() => {}); }
+function calLoad() { fetch('api/calendar', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.ok) { CAL.ev = d.events || []; if (d.offs) CAL.offs = d.offs; CAL.off = !!d.off; $('#calSec').hidden = false; calPaint(); featNote(); } }).catch(() => {}); }
 // what the widgets of the side panel (the calendar, the questionnaires) share. A change sent to the server: its answer goes to
 // `ok`, a refusal or no connection is told
 function postJson(url, q, ok) {
@@ -7196,7 +7200,7 @@ const SV = { list: [], tab: {}, draft: {}, sure: '' };
 const svTab = s => s.who.includes(SV.tab[s.id]) ? SV.tab[s.id] : s.who.includes(calMe()) ? calMe() : s.who[0];
 const svSaved = s => (s.ans[calMe()] || {}).text || '';
 const svState = s => s.id in SV.draft ? T('not saved') : s.ans[calMe()] ? T('Saved') + ' · ' + calWhen(s.ans[calMe()].at) : '';
-function svLoad() { fetch('api/surveys', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { SV.list = d.surveys || []; SV.off = !!d.off; svPaint(); } }).catch(() => {}); }
+function svLoad() { fetch('api/surveys', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { SV.list = d.surveys || []; SV.off = !!d.off; svPaint(); featNote(); } }).catch(() => {}); }
 const svPost = q => postJson('api/surveys', q, d => { SV.list = d.surveys || []; if (q.op === 'answer') delete SV.draft[q.id]; svPaint(); });
 function svForm(open) {
   const box = $('#svFormBox'); if (!box) return;
@@ -7205,6 +7209,19 @@ function svForm(open) {
     `<label><input type="checkbox" class="svopen" checked>${esc(T('Everyone sees the answers'))}</label>` +
     `<div class="cbtn"><button type="button" data-sv="cancel">${esc(T('Cancel'))}</button><button class="go">${esc(T('Create'))}</button></div></form>`;
   box.querySelector('textarea').focus();
+}
+// the widgets are off by default in a new chat (the owner, #4630): the owner's page says which are off and where to turn them on,
+// till he closes the note (kept per chat and per set of widgets off: another one turned off shows it again)
+function featNote() {
+  const el = $('#featNote'); if (!el) return;
+  const off = [[SV.off, 'Questionnaires'], [CAL.off, 'Events'], [PK.off, 'Parcels']].filter(x => x[0]).map(x => T(x[1])), key = off.join(',');
+  let shut = ''; try { shut = localStorage.getItem('ac_featnote') || ''; } catch { /* */ }
+  el.hidden = ME.role !== 'owner' || !off.length || shut === key;
+  if (el.hidden || el.dataset.k === key) return;
+  el.dataset.k = key;
+  el.innerHTML = `<span>${esc(T('{what}: off in this chat. Turn them on in the chat\'s settings: click its icon in the list of chats on the left.', { what: off.join(', ') }))}</span>` +
+    `<button type="button" title="${esc(T('Close'))}" aria-label="${esc(T('Close'))}">${svgI('x', 14)}</button>`;
+  el.querySelector('button').onclick = () => { try { localStorage.setItem('ac_featnote', key); } catch { /* */ } el.hidden = true; };
 }
 function svPaint() {
   const sec = $('#svSec'), head = $('#svHead'), list = $('#svList'); if (!sec || !head || !list) return;
@@ -7273,7 +7290,7 @@ document.addEventListener('click', e => {             // the chat's line of a ne
 // page every two hours - its status, when it comes, where it was last, the steps under a fold. Anybody adds one, the owner and its
 // adder take it off; a status that changes is a line in the chat for the one who added it
 const PK = { list: [], sure: '', open: {} };
-function pkLoad() { fetch('api/parcels', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { PK.list = d.parcels || []; PK.off = !!d.off; pkPaint(); } }).catch(() => {}); }
+function pkLoad() { fetch('api/parcels', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { PK.list = d.parcels || []; PK.off = !!d.off; pkPaint(); featNote(); } }).catch(() => {}); }
 const pkPost = q => postJson('api/parcels', q, d => { PK.list = d.parcels || []; pkPaint(); });
 function pkForm(open) {
   const box = $('#pkFormBox'); if (!box) return;
@@ -9287,8 +9304,8 @@ function paintAcct0() {
 // check of GitHub's releases for a newer one
 const GH_REPO = 'Crazy-IT-party/lagomchat';
 const CREDITS = ['martyshka', 'Luca', 'Dominic', 'Patrick', 'ovtza', 'penis lena', 'moon', 'ienrf', 'HACTEHA', 'pio', 'Fedor', 'mama', 'Masha',
-  'Natasha', 'Tsoi', 'Gorshok', 'Eugene', 'Jim', 'Alexander', 'Adam', 'pupsique', 'Zello', 'Thomas', 'Sina', 'Scooby', 'elkraino', 'LazyKarlson',
-  'Lysenko Viktor'];
+  'Natasha', 'Tsoi', 'Gorshok', 'Eugene', 'Jim', 'Alexander', 'Adam', 'pupsique', 'Zello', 'Thomas', 'Sina', 'Scooby', 'Nick Avasiloi', 'elkraino',
+  'LazyKarlson', 'Lysenko Viktor', 'airman604'];
 const VER = (window.AC_VER && window.AC_VER.v) || '', MYVER = window.__acAppVer || VER, REV = (window.AC_VER && window.AC_VER.rev) || '';
 let REL = null;                                        // GitHub's latest release once asked: {tag, url, name} or {err}
 const verNum = v => String(v || '').replace(/^v/i, '').split(/[.-]/).slice(0, 3).map(x => parseInt(x, 10) || 0);

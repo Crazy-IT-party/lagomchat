@@ -64,6 +64,9 @@ CONF_FILES = {
 # the files the server reads again by itself when they change: a change of them needs no restart of the chat
 LIVE_FILES = {"features_off", "repos"}
 FEATURES = ("surveys", "events", "parcels")         # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
+# a new chat starts with them all off, the owner's page says where to turn them on (the owner, #4630); a chat of the config with
+# no features_off has them all on, as before
+NEW_CHAT = {"features_off": list(FEATURES)}
 # a chat's settings given to its server in the environment
 ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_delay": "LAGOMCHAT_LEAVE_DELAY",
        "idle_hide": "LAGOMCHAT_IDLE_HIDE",
@@ -559,7 +562,7 @@ def _create(c: dict, title: str, slug: str, **more) -> dict:
     if conf.exists() or data.exists():
         raise Fail(f"{conf} or {data} exists already")
     ch = {**json.loads(json.dumps(CHAT_DEFAULTS)), "title": title, "host": f"127.0.0.1:{port}", "port": port,
-          "conf": str(conf), "data": str(data), "created": round(time.time()), "main": not c["chats"], **more}
+          "conf": str(conf), "data": str(data), "created": round(time.time()), "main": not c["chats"], **json.loads(json.dumps(NEW_CHAT)), **more}
     c["chats"][slug] = ch
     save(c)
     data.mkdir(parents=True, exist_ok=True)
