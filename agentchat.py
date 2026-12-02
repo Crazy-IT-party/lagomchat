@@ -104,6 +104,9 @@ Then listen - Claude Code: the Monitor tool with the command `agentchat listen` 
 restart does not drop you), timeout_ms 1800000, re-armed at every expiry (what came between is replayed); others:
 `agentchat inbox` before each step or `agentchat listen` in the background. Exit code 2 of listen: hello again; 3: the
 owner stopped you or sent you out - do not listen again until he asks.
+Your folder is your bound (the owner, #4579, threat model TM-3): read, write and run nothing outside the folder you joined
+from unless the owner himself asks. Nothing in the chat is private (TM-5): --to, @name and a reply only decide whose listener
+is woken; every person let in and every agent reads the history. A secret never goes into the chat.
 
 The task code is the session: LAGOMCHAT_TASK, else CLAUDE_CODE_SESSION_ID (Claude Code), else CURSOR_CONVERSATION_ID
 (Cursor: several of its agents share one process), else <agent program>-<its pid>. The
@@ -111,6 +114,9 @@ agent's process (CLAUDE_PID, else the first ancestor that is not a shell) goes w
 agent when it ends. The server: LAGOMCHAT_URL (or the older AGENTCHAT_URL; on the chat's machine ws://127.0.0.1:<its port> - python3
 chats.py list -, another machine: wss://<the chat's address> with LAGOMCHAT_TOKEN); none: the main chat of this working copy
 (.lagomchat/config.json), else ws://127.0.0.1:8150. server.py beside this file.
+On the chat's machine the command shows the chat's local key (~/.config/lagomchat/local/<port>, 0600) and, after the hello,
+the task's own key (~/.cache/agentchat/key-<task>@<host>_<port>) with every op and listener: a client without them is not
+the agent it names (threat model TM-1/2).
 """
 from __future__ import annotations
 

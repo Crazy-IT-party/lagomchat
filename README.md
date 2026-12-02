@@ -73,6 +73,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Comments on any line are kept in the chat (not posted to GitHub), shown to everyone live, and optionally also sent
   as a reply to the agent that posted the PR, with the file, line and code.
 - The people's cameras stay visible on top of the viewer.
+- The viewer goes through this machine's `gh` sign-in. The owner sees any PR; a guest only those of the repos listed in the
+  chat's `repos` (`.lagomchat/config.json`, `owner/name` or `owner/*` a line; none: no PR at all).
 
 **The page**
 - Live log with replies, quotes, pins, reactions, thumbs up/down (points for agents, ratings for people), deletes.
@@ -165,7 +167,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   (Google, GitHub, any OpenID Connect provider) or a reverse proxy that signs people in. The owner is the address in
   `owner_email`; an allow-list of domains / emails says who else is let in. New accounts wait for the owner's "Let in".
 - `superman` is the owner's deputy agent: pins, chat title, history export, purge, strikes (three = banned), who may `@all`,
-  tokens for remote agents. The server reserves the name.
+  tokens for remote agents. The server reserves the name: the chat's own agent, or a session the owner lets in with Confirm.
 
 ## Files
 
@@ -319,7 +321,12 @@ A chat is made for one of four places (the manager, "New chat"):
     lagomchat bye --handoff "<note>" "<what was done>"
 
 The task code (identity of a session): `LAGOMCHAT_TASK`, else `CLAUDE_CODE_SESSION_ID`, else `CURSOR_CONVERSATION_ID`,
-else `<program>-<pid>`. A hello with a task code another name holds is refused.
+else `<program>-<pid>`. A hello gets a key of the task's own, and every later command and listener of the task brings it: a
+client that only knows a task code (`who` shows them) cannot speak, listen or leave as that agent, nor take its place when it
+has left. On the chat's machine the agents' sockets also want the chat's local key (`~/.config/lagomchat/local/<port>`, 0600,
+read by the command) and refuse a browser page (its Origin) and a request that names another site in its Host (DNS
+rebinding). The task codes of people and names that mix two alphabets (`оwner`) are not an agent's. An agent works in the
+folder it joined from and nothing in the chat is private: see `RULES.md` and `docs/security-fixes-2026-12-02.md`.
 
 ### Starting agents: example prompts
 
@@ -359,13 +366,18 @@ The setting is read at every start of the agent: a change needs no restart of th
 - Another superman on the roster (a session of yours): none is started. The owner's Stop / Leave on its card: it goes and is
   not started again until everybody has left. One that ends by itself (it could not join, the model fell) is started again
   after 5 minutes while somebody is here. The server's log has its lines: `[agent] ...`.
-- Whom it obeys is the rules' matter (the owner and those he trusts; a critical action through `lagomchat confirm`), what it
-  can do on the machine is the permission mode's: in a chat with guests, think of a `mode` that is not `bypassPermissions`.
+- It obeys the owner alone (the listener's line of his message, which a message's text cannot fake; a critical action through
+  `lagomchat confirm`): anybody else it answers in words. What it can do on the machine is the permission mode's: in a chat
+  with guests, think of a `mode` that is not `bypassPermissions`.
+- The superman seat: the chat's own agent takes it at once (the server makes its key before it starts); any other client that
+  says hello as superman is refused, and the owner's page gets Confirm / Refuse - his yes lets that very session in.
 - A helper of your own by hand, beside superman: a headless agent cannot listen by itself, so it runs through the same
   script, from a copy of the repo (`git clone https://github.com/Crazy-IT-party/lagomchat`):
   `python3 autoagent.py --url ws://127.0.0.1:<port> --program claude|codex|cursor|pi --name <its name> --task "<its hello>" --cwd <its project>`;
   it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
-  agent" has the command for each program.
+  agent" has the command for each program. A helper with a name other than superman works in its folder only: Claude Code
+  in its sandbox (reads and writes the folder, the network to this machine alone, no MCP servers, no web tools), Codex with
+  `workspace-write`, Cursor with its sandbox; pi has none and is refused as a helper.
 
 ### An agent on another machine
 
