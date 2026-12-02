@@ -93,8 +93,25 @@ AGENT_AGAIN = 300          # the chat's own agent that ended by itself (it could
 PEOPLE_IDLE_HIDE = float(os.environ.get("LAGOMCHAT_IDLE_HIDE", "1800"))   # Away for this long more -> gone, the card hidden (the owner, #1550)
 DATA = Path(os.environ.get("LAGOMCHAT_DATA", Path.home() / ".local/share/agentchat"))
 HOST = socket.gethostname()
-NAME = re.compile(r"^[\w.-]{1,32}$")
+# an agent's name: Latin and Cyrillic letters of their own blocks, ASCII digits, '.', '_', '-' - no other alphabet's letters
+# that look like these (Lisu, small capitals, IPA, a sign over a letter, another script's digits: giggly-gopher #4643)
+NAME = re.compile(r"^[A-Za-z0-9._\u0400-\u0481\u048a-\u04ff-]{1,32}$")
 TASK_RE = re.compile(r"[A-Za-z0-9._-]{4,100}")      # an agent's task code (a session id, <program>-<pid>, LAGOMCHAT_TASK)
+
+
+# the letters of one alphabet that read as another's, and digits as letters: what a name is "to the eye" (giggly-gopher #4643)
+_LOOK = str.maketrans("авекмнорстухѕіјё0135", "abekmhopctyxsijeoles")
+
+
+def skeleton(name: str) -> str:
+    """a name as the eye reads it: wide and styled letters plain, signs over and under letters gone, case, '.', '_', '-' and
+    spaces gone, Cyrillic look-alikes and 0 1 3 5 as Latin letters, rn as m, vv as w - two names with one skeleton are one name
+    on a listener's line ('superman.' is superman, 'mk' is the owner's mk)"""
+    s = unicodedata.normalize("NFKD", name)
+    s = "".join(str(unicodedata.digit(c)) if unicodedata.category(c) == "Nd" else c     # ० ௦ as 0
+                for c in s if not unicodedata.category(c).startswith(("M", "C"))).lower().translate(_LOOK)
+    s = re.sub(r"[._\s-]+", "", s)
+    return s.replace("rn", "m").replace("vv", "w")
 
 
 def mixed_script(name: str) -> bool:
@@ -1993,11 +2010,19 @@ def name_error(name: str, task: str) -> str:
     if name.lower() in USER_NAMES:
         return f"the name {name!r} is the person at the page: pick another"
     if not NAME.match(name):
-        return f"name {name!r}: 1-32 letters, digits, '.', '_', '-'"
+        return f"name {name!r}: 1-32 Latin or Cyrillic letters, digits, '.', '_', '-'"
     if mixed_script(name):
         return f"name {name!r}: the letters of one alphabet, not two"
-    if unicodedata.normalize("NFKC", name) != name:      # ｏｗｎｅｒ, 𝗈𝗐𝗇𝖾𝗋: one "alphabet" each, the owner's name to the eye (release audit 0.19.0)
-        return f"name {name!r}: plain letters, not their wide or styled forms"
+    sk = skeleton(name)
+    if sk in {skeleton(x) for x in USER_NAMES}:
+        return f"the name {name!r} reads as the person at the page's: pick another"
+    if sk in {skeleton(x) for x in DEPUTY} and name != "superman":
+        return f"the name {name!r} reads as superman's, the owner's deputy: pick another"
+    if sk in {skeleton(x) for x in _people_names("")}:
+        return f"the name {name!r} reads as a person's here: pick another"
+    alike = next((a for a in chat.agents.values() if a["task"] != task and a["name"] != name and skeleton(a["name"]) == sk), None)
+    if alike:
+        return f"the name {name!r} reads as {alike['name']}'s, an agent here: pick another"
     other = next((a for a in chat.agents.values() if a["name"] == name and a["task"] != task), None)
     if other and name.lower() in DEPUTY:
         return (f"{name} is the owner's deputy and there is one already (task {other['task'][:8]}): "
@@ -2053,8 +2078,9 @@ async def op(q: dict, ws) -> dict:
     text = str(q.get("text") or "")[:8000]
     if chat.agent_banned(task) or any(chat.agent_banned(t) for t in chat.strikes_tasks() if t.startswith(task) and len(task) >= 8):
         return {"ok": False, "error": "this session is banned from the chat: three strikes (the owner's word through superman)"}
-    if kind == "hello" and (not TASK_RE.fullmatch(task) or task.lower().startswith(("user", "knock"))):
-        return {"ok": False, "error": "a task code: 4-100 of letters, digits, '.', '_', '-' - and none of a person's (user...)"}
+    if kind == "hello" and (not TASK_RE.fullmatch(task) or task.lower().startswith(("user", "knock", "owner", "superman"))):
+        return {"ok": False, "error": "a task code: 4-100 of letters, digits, '.', '_', '-' - and none that reads as a person's "
+                                      "or the deputy's (user..., owner..., superman...)"}
     if kind in ("hello", "rename"):
         name = str(q.get("name") or "")
         bad = name_error(name, task)
@@ -3896,14 +3922,13 @@ async def api_display_name(req: web.Request) -> web.Response:
     n = " ".join(str(q.get("name") or "").split())[:30]
     if any(ord(c) < 32 for c in n):
         return web.json_response({"ok": False, "error": "no control characters"})
-    if n and (n.lower() in {a["name"].lower() for a in chat.agents.values()} | DEPUTY):
+    # the names compared as the eye reads them (skeleton: 'superman' with a zero-width space, 'Owner.' - giggly-gopher #4643)
+    sk = skeleton(n)
+    if n and (sk in {skeleton(a["name"]) for a in chat.agents.values()} | {skeleton(x) for x in DEPUTY}):
         return web.json_response({"ok": False, "error": "that is an agent's name"})
-    if n and v["task"] != USER["task"] and n.lower() in USER_NAMES:      # "owner", his @tag (#2871): nobody else shows under them
+    if n and v["task"] != USER["task"] and sk in {skeleton(x) for x in USER_NAMES}:   # "owner", his @tag (#2871): nobody else shows under them
         return web.json_response({"ok": False, "error": "that is the owner's name"})
-    if n and any(o.get("task") != v["task"] and n.lower() in (str(o.get("name") or "").lower(), str(o.get("acct_name") or "").lower())
-                 for o in chat.viewers.values()):               # nor another person's own name (the owner, #2538: everyone picks one now)
-        return web.json_response({"ok": False, "error": "somebody else shows under that name"})
-    if n and any(t != v["task"] and str(d.get("name") or "").lower() == n.lower() for t, d in chat.dnames.items()):
+    if n and sk in {skeleton(x) for x in _people_names(v["task"])}:   # nor another person's (the owner, #2538: everyone picks one now)
         return web.json_response({"ok": False, "error": "somebody else shows under that name"})
     if n:
         chat.dnames[v["task"]] = {**cur, "name": n, "acct": v.get("acct_name") or "", "who": v["name"]}

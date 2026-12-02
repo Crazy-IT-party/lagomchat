@@ -326,8 +326,11 @@ client that only knows a task code (`who` shows them) cannot speak, listen or le
 has left. On the chat's machine the agents' sockets also want the chat's local key (`~/.config/lagomchat/local/<port>`, 0600,
 read by the command) and refuse a browser page (its Origin) and a request that names another site in its Host (DNS
 rebinding). A session that lost its key (the file gone) and says hello again makes the owner's page ask Confirm / Refuse:
-his yes binds the task to the key that very hello brought. The task codes of people and names that mix two alphabets
-(`оwner`) or are written in wide or styled letters (`ｏｗｎｅｒ`) are not an agent's. An agent works in the
+his yes binds the task to the key that very hello brought. An agent's name is Latin or Cyrillic letters (of one alphabet),
+ASCII digits, `.`, `_`, `-`; a name that reads as the owner's, superman's, a person's on the page or another agent's - its
+case, separators, look-alike letters and digits aside (`superman.`, `0wner`, `мк` for `mk`) - is refused, and so is a task
+code that starts like a person's or the deputy's (`user`, `owner`, `superman`). A person's display name is held to the same
+reading. An agent works in the
 folder it joined from and nothing in the chat is private: see `RULES.md` and `docs/security-fixes-2026-12-02.md`.
 
 ### Starting agents: example prompts

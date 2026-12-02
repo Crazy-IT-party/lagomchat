@@ -73,7 +73,7 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 ## Found by the release audit of 0.19.0
 
 - A sandboxed helper could read every task's key file (superman's too) in `~/.cache/agentchat`: a confined helper now keeps its files in a folder of its own (`LAGOMCHAT_CACHE`) and may read only that one and this chat's local key.
-- Names in fullwidth or mathematical letters (`ｏｗｎｅｒ`) passed the two-alphabets check: names that NFKC changes are refused.
+- Names in fullwidth or mathematical letters (`ｏｗｎｅｒ`) passed the two-alphabets check, and giggly-gopher's probe found 28 of 31 more look-alikes (`superman.`, `0wner`, small capitals, Lisu, a sign under a letter) and an agent under the owner's page name (`mk`) with a task code `owner-0001`. Now an agent's name is Latin or Cyrillic letters, ASCII digits, `.`, `_`, `-`, and a name whose "skeleton" (case, separators, look-alike letters and digits aside) is the owner's, superman's, a person's or another agent's is refused; so are task codes starting with `owner` or `superman`, and people's display names that read as an agent's, the owner's or another person's.
 - PR guides and line comments were broadcast to every page: now only to those who may see the repo (TM-4).
 - The chat's own agent started even when its key could not be written (the seat open to the first hello under its code): now it is not started.
 - Line breaks other than `\n` (`\r`, `\u2028`) in a message could start a line that looks like another sender's: every line break is indented.

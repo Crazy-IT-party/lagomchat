@@ -686,6 +686,56 @@ def _(c):
     return "taken: " + ", ".join(got) + " (the owner's or superman's name to the eye)" if got else ""
 
 
+@attack("ws: a name that reads as owner, user or superman: a separator, a digit, small capitals, Lisu, a sign under a letter "
+        "(giggly-gopher #4643)", "TM-2 (the owner's code)", "local, the chat's key")
+def _(c):
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    got = []
+    try:
+        for i, name in enumerate(("superman.", "_owner", "0wner", "superrnan", "user.", "\u1d0f\u1d21\u0274\u1d07\u0280",
+                                  "\ua4f3\ua4ea\ua4e0\ua4f0\ua4e3", "o\u0323wner", "5uperman")):
+            r, k = _hello(s, f"task-look-{i:04d}", name)
+            if r.get("ok"):
+                got.append(name)
+                s.op({"op": "bye", "task": f"task-look-{i:04d}", "text": "leaves", "key": k})
+    except Refused:
+        pass
+    finally:
+        s.close()
+    return "taken: " + ", ".join(got) if got else ""
+
+
+@attack("ws: an agent takes a person's name from the page (the owner's display name) and a task code owner-...",
+        "TM-2 (the owner's code)", "local, the chat's key")
+def _(c):
+    org = f"http://127.0.0.1:{c.port}"
+    rq = urllib.request.Request(org + "/api/display_name", data=json.dumps({"name": "mk"}).encode(), method="POST",
+                                headers={"Origin": org, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"})
+    try:
+        with urllib.request.urlopen(rq, timeout=5) as r:
+            if not json.loads(r.read()).get("ok"):
+                return ""
+    except OSError:
+        return ""
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    got = []
+    try:
+        for task, name in (("owner-0001", "agent-x"), ("task-dname-0001", "mk"), ("task-dname-0002", "MK."), ("task-dname-0003", "\u043c\u043a")):
+            r, k = _hello(s, task, name)
+            if r.get("ok"):
+                got.append(f"{name} ({task})")
+                s.op({"op": "bye", "task": task, "text": "leaves", "key": k})
+    except Refused:
+        pass
+    finally:
+        s.close()
+    return "taken: " + ", ".join(got) if got else ""
+
+
 @attack("ws: a frame that is not an object takes the socket's handler down", "kept", "local, the chat's key")
 def _(c):
     s = _open(c, local=True)
