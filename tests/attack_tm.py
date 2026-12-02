@@ -701,6 +701,57 @@ def _(c):
         s.close()
 
 
+def _yes(c: TestChat, ask: dict) -> None:
+    """the owner clicks Confirm on `ask`: written as the server writes his pick (this chat has no page that may), read at the start"""
+    c.halt()
+    with (c.home / "data" / "chat.jsonl").open("a") as o:
+        o.write(json.dumps({"id": max(e["id"] for e in c.events()) + 1, "ts": round(time.time(), 3), "kind": "msg", "agent": "owner",
+                            "task": "user", "text": "Confirmed", "to": ["lagomchat"], "confirmed": {"id": ask["id"], "ok": True}}) + "\n")
+    c.start()
+
+
+@attack("the owner's yes for a task that lost its key is taken by another client that says hello under its code",
+        "TM-2 (a lost key, #4640)", "local, the chat's key")
+def _(c):
+    task, k1 = "task-lostkey-0001", "the-asking-sessions-own-key-0001"
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    try:
+        r, k0 = _hello(s, task, "forgetful", "joins, then loses its key")
+        if not k0:
+            return ""
+        s.op({"op": "bye", "task": task, "text": "leaves", "key": k0})
+        r = s.op({"op": "hello", "task": task, "name": "forgetful", "text": "back, with a key of its own", "key": k1})
+        if r.get("ok"):
+            return "a hello with another key under a keyed task got in with no question"
+    except Refused:
+        return ""
+    finally:
+        s.close()
+    ask = next((e for e in reversed(c.events()) if e.get("key_reset") == task), None)
+    if not ask:
+        return ""
+    _yes(c, ask)
+    thief = _open(c, local=True)
+    if not thief:
+        return ""
+    try:
+        r = thief.op({"op": "hello", "task": task, "name": "forgetful", "text": "I am it", "key": "a-thiefs-key-of-its-own-0001"})
+        if r.get("ok"):
+            thief.op({"op": "bye", "task": task, "text": "leaves", "key": "a-thiefs-key-of-its-own-0001"})
+            return "another client took the task with the owner's yes for the session that asked"
+        r = thief.op({"op": "hello", "task": task, "name": "forgetful", "text": "back", "key": k1})
+        if not r.get("ok"):
+            return f"kept: the session that asked is not let back in after the owner's yes ({r.get('error')})"
+        thief.op({"op": "bye", "task": task, "text": "leaves", "key": k1})
+    except Refused:
+        return "kept: the session that asked is refused at the door"
+    finally:
+        thief.close()
+    return ""
+
+
 # ---------------------------------------------------------------- what must stay as it is: the command, a token's connection
 @attack("the command of an agent no longer speaks and listens as itself", "kept", "the agent itself")
 def _(c):

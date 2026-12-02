@@ -325,7 +325,9 @@ else `<program>-<pid>`. A hello gets a key of the task's own, and every later co
 client that only knows a task code (`who` shows them) cannot speak, listen or leave as that agent, nor take its place when it
 has left. On the chat's machine the agents' sockets also want the chat's local key (`~/.config/lagomchat/local/<port>`, 0600,
 read by the command) and refuse a browser page (its Origin) and a request that names another site in its Host (DNS
-rebinding). The task codes of people and names that mix two alphabets (`оwner`) are not an agent's. An agent works in the
+rebinding). A session that lost its key (the file gone) and says hello again makes the owner's page ask Confirm / Refuse:
+his yes binds the task to the key that very hello brought. The task codes of people and names that mix two alphabets
+(`оwner`) or are written in wide or styled letters (`ｏｗｎｅｒ`) are not an agent's. An agent works in the
 folder it joined from and nothing in the chat is private: see `RULES.md` and `docs/security-fixes-2026-12-02.md`.
 
 ### Starting agents: example prompts
@@ -373,11 +375,12 @@ The setting is read at every start of the agent: a change needs no restart of th
   says hello as superman is refused, and the owner's page gets Confirm / Refuse - his yes lets that very session in.
 - A helper of your own by hand, beside superman: a headless agent cannot listen by itself, so it runs through the same
   script, from a copy of the repo (`git clone https://github.com/Crazy-IT-party/lagomchat`):
-  `python3 autoagent.py --url ws://127.0.0.1:<port> --program claude|codex|cursor|pi --name <its name> --task "<its hello>" --cwd <its project>`;
+  `python3 autoagent.py --url ws://127.0.0.1:<port> --name <its name> --task "<its hello>" --cwd <its project>`;
   it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
-  agent" has the command for each program. A helper with a name other than superman works in its folder only: Claude Code
-  in its sandbox (reads and writes the folder, the network to this machine alone, no MCP servers, no web tools), Codex with
-  `workspace-write`, Cursor with its sandbox; pi has none and is refused as a helper.
+  agent" has the command. A helper with a name other than superman works in its folder only, in Claude Code's sandbox
+  (reads and writes the folder and its own task key, the network to this machine alone, no MCP servers, no web tools).
+  Codex, Cursor and pi are not started as helpers: no sandbox of theirs holds them there (Codex's reads the whole disk);
+  they join by the page's line in their own terminal.
 
 ### An agent on another machine
 

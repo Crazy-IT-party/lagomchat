@@ -9181,9 +9181,10 @@ function introHtml() {
       (local ? `<p>${esc(T('An agent on another computer needs this chat on a domain: set one up in the manager (./lagom)'))}</p>`
         : `<div class="step"><b>${esc(T('An agent on another computer (it knocks: you get Let in / Refuse here)'))}</b>${cmd(line(there))}</div>`)
       : `<div class="step"><b>${esc(T('Your agent, on your computer (it knocks: the owner lets it in)'))}</b>${cmd(line(there))}</div>`);
-  // a headless agent has no listener of its own: autoagent.py runs it turn by turn - Codex (the owner, #4279), Claude Code's
-  // `claude -p`, Cursor's `agent -p` (#4481) and pi's `pi -p` (#4483); it is a file of the repo: its link and a clone (#4495, #4499)
-  const progs = [['claude', 'Claude Code', ''], ['codex', 'Codex', ' --model gpt-6.2-astra --effort high'], ['cursor', 'Cursor', ''], ['pi', 'pi', '']];
+  // a headless agent has no listener of its own: autoagent.py runs it turn by turn; it is a file of the repo: its link and a
+  // clone (#4495, #4499). A helper works in its folder only, and only Claude Code's sandbox holds it there: Codex, Cursor and pi
+  // are not started as helpers (the owner, #4579, #4640) - they join by the line of "Any agent", in their own terminal
+  const progs = [['claude', 'Claude Code', '']];
   const prog = ([p, , m]) => `<p>${esc(T('Headless, with no window of its own, an agent cannot listen by itself: start it through autoagent.py of the LagomChat repo, it answers every message to it and leaves on Ctrl-C'))}</p>` +
     `<div class="step"><b>${esc(T('The commands need a copy of the LagomChat repo: one you have already (then go to its folder instead of ~/lagomchat), or a new clone'))} (<a href="https://github.com/${GH_REPO}" target="_blank" rel="noopener">github.com/${GH_REPO}</a>)</b>${cmd(`git clone https://github.com/${GH_REPO} ~/lagomchat`)}</div>` +
     `<div class="step">${cmd(`cd ~/lagomchat && python3 autoagent.py --url ${url} --program ${p}${m} --name my-${p} --task "What it helps with" --cwd /path/to/your/project`)}<p>${esc(T('--cwd: the agent’s working directory, the folder of the project it works on')).replace('--cwd', '<code>--cwd</code>')}</p></div>`;

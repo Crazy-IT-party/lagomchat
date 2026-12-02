@@ -3170,7 +3170,8 @@ TASK_KEY_KEEP = 30 * 86400                                           # a task's 
 def _task_keys() -> dict:
     try:
         d = json.loads(TASK_KEYS_FILE.read_text())
-        return {str(t): {"h": str(v["h"]), "t": float(v["t"])} for t, v in d.items() if time.time() - float(v["t"]) < TASK_KEY_KEEP}
+        return {str(t): {"h": str(v["h"]), "t": float(v["t"]), **({"r": int(v["r"])} if v.get("r") else {})}
+                for t, v in d.items() if time.time() - float(v["t"]) < TASK_KEY_KEEP}
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, AttributeError, KeyError, TypeError) as x:
@@ -3324,6 +3325,43 @@ def task_key_error(q: dict) -> str | None:
     return None                                       # a new task's hello; any other op: op() says it has not joined
 
 
+async def task_key_reset(q: dict, bad: str) -> str | None:
+    """a session that lost its task key (its file gone) and says hello again: its code would be shut out for 30 days, so the
+    owner is asked (Confirm / Refuse, the seat's way, one question at a time); his yes binds the task to the key this very
+    hello brought - the command makes one when it has none - and counts once (the owner, #4640). Returns why not, or None"""
+    task = str(q.get("task") or "")
+    a = chat.find(task)
+    t = a["task"] if a else task
+    rec, key = TASK_KEYS.get(t), str(q.get("key") or "")
+    if not rec or len(key) < 16:
+        return bad + ("" if not rec else " (get the command anew: it asks the owner to let a session that lost its key back in)")
+    h = _sha(key)
+    # its own question: asked with this very key (another client's question for the code is not its), its yes not used yet
+    mine = [e for e in chat.events if e.get("key_reset") == t and e.get("reset_key") == h and e["kind"] == "msg" and e["id"] > rec.get("r", 0)]
+    for e in mine[-1:]:
+        st, _ = confirm_state(e)
+        if st == "yes":
+            TASK_KEYS[t] = {"h": h, "t": time.time(), "r": e["id"]}
+            _task_keys_save()
+            print(f"[agents] {t[:8]}: its key reset on the owner's yes #{e['id']}", flush=True)
+            return None
+        if st == "wait":
+            return f"the task {t[:8]} lost its key: the owner is asked (#{e['id']}); say hello again after his yes"
+        if st == "no":
+            return f"the owner refused to give the task {t[:8]} a new key (#{e['id']}): take a task code of your own"
+        # expired: ask again
+    if any(e.get("key_reset") and confirm_state(e)[0] == "wait" for e in chat.events[-400:]):
+        return bad + ": another session waits for the owner's word on its key - one question at a time, try later"
+    now = (f"{a['name']} is on the roster now{', listening' if chat.listeners.get(t) else ''} - if that session still works, "
+           f"this is somebody else: refuse") if a else "it is not on the roster"
+    where = " ".join(str(q.get(k) or "") for k in ("program", "model")).strip() or "an agent"
+    text = (f"A session lost the key of its task {t[:8]} and asks for a new one; {now}. It says (not checked): "
+            f"{str(q.get('name') or '?')[:40]}, {where[:80]}, {str(q.get('cwd') or '?')[:120]} on {str(q.get('host') or '?')[:60]}. Give it?")
+    e = await chat.post("msg", {"name": "lagomchat", "task": t}, text, [USER["name"]], confirm=True, key_reset=t, reset_key=h)
+    print(f"[agents] {t[:8]} lost its key, the owner is asked: #{e['id']}", flush=True)
+    return f"the task {t[:8]} lost its key: asked the owner (#{e['id']}); say hello again after his yes"
+
+
 def task_key_issue(task: str) -> str:
     k = secrets.token_urlsafe(24)
     TASK_KEYS[task] = {"h": _sha(k), "t": time.time()}
@@ -3359,6 +3397,8 @@ async def ws_ops(req: web.Request) -> web.WebSocketResponse:
                     raise ValueError("not an object")
                 if not tok:
                     bad = task_key_error(q)
+                    if bad and q.get("op") == "hello":
+                        bad = await task_key_reset(q, bad)
                     r = {"ok": False, "error": bad} if bad else await op(q, ws)
                     if q.get("op") == "hello" and r.get("ok"):
                         a = chat.find(str(q.get("task") or ""))

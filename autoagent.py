@@ -154,8 +154,10 @@ class Agent:
         self.fails = 0
         self.turns = 0                                  # the others: the turns that ended; a first one that failed: it could not join
         self.box = confined(a.name)
-        if self.box and self.prog == "pi":
-            raise SystemExit("autoagent: pi has no sandbox, and a helper other than superman works in its folder only (#4579)")
+        if self.box and self.prog != "claude":         # Codex's workspace-write reads the whole disk and its network is all or none,
+            # Cursor's is not proven, pi has none: only Claude Code's holds a helper in its folder (the owner, #4640)
+            raise SystemExit(f"autoagent: a helper other than superman works in its folder only (#4579), and only Claude Code's "
+                             f"sandbox holds it there: {self.prog} is not started as a helper")
         # a confined helper's command keeps its files (its task key) in a folder of its own, the only one of them it may read
         self.cache = Path.home() / ".cache/agentchat/box" / self.sid if self.box else None
         if self.cache:
@@ -210,14 +212,12 @@ class Agent:
         a, x = self.a, self.exe
         if self.prog == "codex":
             argv = [x, "exec", *(["resume"] if self.thread else []), "--json", "--skip-git-repo-check",
-                    *(["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true"] if self.box else
-                      ["--dangerously-bypass-approvals-and-sandbox"])]
+                    "--dangerously-bypass-approvals-and-sandbox"]
             argv += ["-m", a.model] if a.model else []
             argv += ["-c", f"model_reasoning_effort={a.effort}"] if a.effort else []
             return argv + ([self.thread] if self.thread else []) + ["--", text]
         if self.prog == "cursor":
-            argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust",
-                    *(["--sandbox", "enabled"] if self.box else ["--approve-mcps", "--sandbox", "disabled"])]   # a helper: no MCP servers
+            argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust", "--approve-mcps", "--sandbox", "disabled"]
             argv += ["--model", a.model] if a.model else []
             argv += ["--resume", self.thread] if self.thread else []
             return argv + ["--", text]

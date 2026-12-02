@@ -125,6 +125,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -730,6 +731,11 @@ def attach(ws, task: str, text: str, anywhere: bool = False) -> str:
 def call(ws, op: dict, events: list | None = None) -> dict:
     """send an op, return its answer; events that come first go to `events`"""
     k = task_key(str(op.get("task") or ""))
+    if not k and op.get("op") == "hello" and op.get("task") and not TOKEN:
+        # a key of its own to bring: a new task gets the server's instead, one whose key was lost asks the owner to bind
+        # the task to this one (the owner, #4640)
+        k = secrets.token_urlsafe(24)
+        task_key_keep(str(op["task"]), k)
     ws.send(json.dumps({**op, "key": k} if k else op, ensure_ascii=False))
     while True:
         m = json.loads(ws.recv(timeout=15))

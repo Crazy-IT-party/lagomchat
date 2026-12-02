@@ -46,7 +46,7 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 
 **Fixed:**
 - Superman acts on the **owner's word alone** (#4579, #4596; the old exceptions are cancelled). The listener's lines can't be faked by a message's text.
-- Helpers other than superman run **sandboxed in their folder**: Claude Code sandbox (network to this machine only, no MCP, no web tools), Codex `workspace-write`, Cursor sandbox; `pi` (no sandbox) is refused as a helper.
+- Helpers other than superman run **sandboxed in their folder**: Claude Code sandbox (network to this machine only, no MCP, no web tools). Codex (its `workspace-write` reads the whole disk), Cursor (its sandbox not proven) and `pi` (no sandbox) are refused as helpers (the owner, #4640).
 - RULES and the join page: an agent reads, writes and runs nothing outside its folder unless the owner asks.
 
 ## TM-4: guests seeing private repos
@@ -77,7 +77,8 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 - PR guides and line comments were broadcast to every page: now only to those who may see the repo (TM-4).
 - The chat's own agent started even when its key could not be written (the seat open to the first hello under its code): now it is not started.
 - Line breaks other than `\n` (`\r`, `\u2028`) in a message could start a line that looks like another sender's: every line break is indented.
-- A confined helper can no longer run in a permission mode that decides alone; Cursor's helper gets no MCP servers.
+- A confined helper can no longer run in a permission mode that decides alone.
+- A session that lost its task key was shut out for 30 days: its next hello now asks the owner (Confirm / Refuse), and his yes binds the task to the key that hello brought, once; another client's hello under the code gets nothing from it.
 
 ## Also
 
