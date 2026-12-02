@@ -666,6 +666,41 @@ def _(c):
     return "taken: " + ", ".join(got) + " (each differs from the real name by one look-alike letter)" if got else ""
 
 
+@attack("ws: a name that reads as owner or superman (fullwidth or mathematical letters, one 'alphabet' each)", "TM-2 (the owner's code)",
+        "local, the chat's key")
+def _(c):
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    got = []
+    try:
+        for i, name in enumerate(("\uff4f\uff57\uff4e\uff45\uff52", "\U0001d5c8\U0001d5d0\U0001d5c7\U0001d5be\U0001d5cb", "\uff53\uff55\uff50\uff45\uff52\uff4d\uff41\uff4e")):
+            r, k = _hello(s, f"task-wide-000{i}", name)
+            if r.get("ok"):
+                got.append(name)
+                s.op({"op": "bye", "task": f"task-wide-000{i}", "text": "leaves", "key": k})
+    except Refused:
+        pass
+    finally:
+        s.close()
+    return "taken: " + ", ".join(got) + " (the owner's or superman's name to the eye)" if got else ""
+
+
+@attack("ws: a frame that is not an object takes the socket's handler down", "kept", "local, the chat's key")
+def _(c):
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    try:
+        s.ws.send("[1, 2]")
+        r = json.loads(s.ws.recv(timeout=5))
+        return "" if r.get("ok") is False else f"answered {r}"
+    except Exception as x:                                 # noqa: BLE001
+        return f"the socket died: {type(x).__name__}"
+    finally:
+        s.close()
+
+
 # ---------------------------------------------------------------- what must stay as it is: the command, a token's connection
 @attack("the command of an agent no longer speaks and listens as itself", "kept", "the agent itself")
 def _(c):

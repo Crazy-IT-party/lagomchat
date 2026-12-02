@@ -1532,11 +1532,17 @@ class Chat:
         self.own_task = str(uuid.uuid4())
         # its task code shows in `ps` (its argv, claude's --session-id): its key is made here and put where its command looks,
         # so a process that read the code and said hello first is not the deputy (giggly-gopher #4607)
-        with contextlib.suppress(OSError):
+        # no key written: no agent - without it the seat would be open to the first hello under its code (release audit 0.19.0)
+        key = task_key_issue(self.own_task)
+        try:
             kf = Path.home() / ".cache/agentchat" / (f"key-{self.own_task}" + ("" if PORT == 8150 else f"@127.0.0.1_{PORT}"))
             kf.parent.mkdir(parents=True, exist_ok=True)
             kf.touch(mode=0o600)
-            kf.write_text(task_key_issue(self.own_task))
+            os.chmod(kf, 0o600)
+            kf.write_text(key)
+        except OSError as x:
+            print(f"[agent] not started: its key could not be kept ({x})", flush=True)
+            return
         argv = [sys.executable, str(HERE / "autoagent.py"), "--url", f"ws://127.0.0.1:{PORT}", "--session", self.own_task,
                 "--cwd", str(c.get("cwd") or HERE)]   # in the working copy unless told: where the owner's sessions work
         if c.get("program") in AGENT_PROGRAMS:
@@ -1891,6 +1897,8 @@ class Chat:
             if me and me["role"] != "owner" and m.get("type") in ("ack", "del"):
                 if not self.sees(m.get("id", 0), self.start_for(me)):
                     continue
+            if m.get("type") in ("prg", "prc") and not (me and pr_allowed(me, str(m.get("pr") or "").split("#")[0])):
+                continue                             # a PR's guide and comments: only to who may see its repo (TM-4, release audit 0.19.0)
             await send(ws, s)
 
     async def agent_ctl(self, a: dict, act: str) -> None:
@@ -1915,7 +1923,10 @@ class Chat:
             await asyncio.sleep(15)
             self.here_touch()
             self.own_sync()                      # the chat's own agent ended by itself, or the other superman left: another one
-            await tokens_sweep()                 # the tokens that have ended (TM-6)
+            try:
+                await tokens_sweep()             # the tokens that have ended (TM-6)
+            except OSError as x:                 # the file could not be written: the reaper goes on (release audit 0.19.0)
+                print(f"[tokens] sweep: {x}", flush=True)
             now = time.time()
             for a in list(self.agents.values()):
                 why = None
@@ -1985,6 +1996,8 @@ def name_error(name: str, task: str) -> str:
         return f"name {name!r}: 1-32 letters, digits, '.', '_', '-'"
     if mixed_script(name):
         return f"name {name!r}: the letters of one alphabet, not two"
+    if unicodedata.normalize("NFKC", name) != name:      # ｏｗｎｅｒ, 𝗈𝗐𝗇𝖾𝗋: one "alphabet" each, the owner's name to the eye (release audit 0.19.0)
+        return f"name {name!r}: plain letters, not their wide or styled forms"
     other = next((a for a in chat.agents.values() if a["name"] == name and a["task"] != task), None)
     if other and name.lower() in DEPUTY:
         return (f"{name} is the owner's deputy and there is one already (task {other['task'][:8]}): "
@@ -3342,6 +3355,8 @@ async def ws_ops(req: web.Request) -> web.WebSocketResponse:
                 continue
             try:
                 q = json.loads(m.data)
+                if not isinstance(q, dict):
+                    raise ValueError("not an object")
                 if not tok:
                     bad = task_key_error(q)
                     r = {"ok": False, "error": bad} if bad else await op(q, ws)
