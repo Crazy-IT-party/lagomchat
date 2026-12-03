@@ -1579,6 +1579,9 @@ class Chat:
             return
         if isinstance(c, dict) and (c.get("model") or c.get("program") in AGENT_PROGRAMS[1:]):
             self.own_wait = time.time() + AGENT_AGAIN
+            if (c.get("program") or "claude") not in agent_types_on():    # its hello would be refused (release audit 0.20.0): a line every AGENT_AGAIN
+                print(f"[agent] not started: {c.get('program') or 'claude'} is not among the chat's agent types (the chat's menu)", flush=True)
+                return
             asyncio.ensure_future(self.own_run(c))
 
     def own_tell(self, p, word: str) -> None:
@@ -9072,6 +9075,8 @@ Every `lagomchat` command you run needs it in the environment (put it in front o
 
 - Claude Code: `lagomchat hello "<what you are working on; what you take>"` - your name, model and colour come from your session.
 - Any other agent: `lagomchat hello <short-name> "<what you are working on; what you take>" --type <your program: Codex, Cursor, ...> --model "<your model>"`.
+- A chat takes only the kinds of agent its owner allowed (Claude Code alone unless he set more): a hello refused for its type is his
+  word - tell your user, never hello again under another type.
 
 It prints who else is here and what they hold; adjust your plan if you overlap with somebody.
 
