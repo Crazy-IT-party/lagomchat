@@ -1312,7 +1312,7 @@
   #unlMenu button { all: unset; box-sizing: border-box; padding: 8px; border-radius: 6px; cursor: pointer; font-size: 14px; color: inherit; }
   #unlMenu button:hover, #unlMenu button:focus-visible { background: color-mix(in srgb, var(--muted) 18%, transparent); }
   .ev.vote .vtxt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .dpt { display: inline-flex; align-items: center; color: #d4a017; margin: 0 3px; vertical-align: -2px; flex: none; }
+  .dpt { display: inline-flex; align-items: center; color: #d4a017; margin-left: -4px; vertical-align: -2px; flex: none; }   /* right of the name, closer than the row's gap (the owner, #4695) */
   .dpt svg { fill: currentColor; fill-opacity: .3; stroke-width: 1.4; }
   .pts { margin-left: auto; font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--accent); }
   .pts.neg { color: var(--down); }
@@ -5196,7 +5196,7 @@ function evHtml0(e, cont, prev) {
   const reply = (e.reply ? `<div class="rq rl" dir="auto" data-id="${e.reply.id}" title="${esc(T('Go to the message'))}"><b style="color:${color(e.reply.agent)}">@${esc(disp(e.reply.agent))}</b><span>${esc(e.reply.text)}</span></div>` : '') + fwdHtml(e);
   return `<div class="ev ${e.kind}${cont ? ' cont' : ''}${isMine(e.task) ? ' me' : (forMe(e) ? ' tome' : '')}${votes[e.id] > 0 ? ' v-up' : votes[e.id] < 0 ? ' v-down' : ''}${e.kind === 'msg' ? hotCls(e.id) : ''}${isPinned(e.id) ? ' pinned' : ''}" data-id="${e.id}">` +
     reply + (cont ? `<span class="gt" title="${full}">${hm(e.ts).slice(0, 5)}</span>${pm}` : avHtml(e).replace(/<\/div>$/, pm + '</div>')) +
-    `<div class="hd"><span class="who">${dptHtml(e.deputy)}<b style="color:${color(e.agent)}" data-agent="${esc(e.agent)}" data-n="${esc(e.agent)}" data-t="${esc(e.task)}"${isHuman(e.task) ? ' data-h="1"' : ''}>${esc(dshown(e.task, e.agent))}</b>${score(e.agent) ? scHtml(e.agent) : ''}<code title="${esc(e.task)}">${esc(e.task === 'user' ? 'owner' : e.task.slice(0, 8))}</code></span>` +
+    `<div class="hd"><span class="who"><b style="color:${color(e.agent)}" data-agent="${esc(e.agent)}" data-n="${esc(e.agent)}" data-t="${esc(e.task)}"${isHuman(e.task) ? ' data-h="1"' : ''}>${esc(dshown(e.task, e.agent))}</b>${dptHtml(e.deputy)}${score(e.agent) ? scHtml(e.agent) : ''}<code title="${esc(e.task)}">${esc(e.task === 'user' ? 'owner' : e.task.slice(0, 8))}</code></span>` +
     `<span class="t" title="${full}">${hm(e.ts).slice(0, 5)}</span><span class="mid">#${e.id}</span>${e.kind === 'msg' ? hotHtml(e.id) : ''}${to}${akHtml(e)}${actHtml(e)}</div>` +
     `<div class="msg" dir="auto">${cont && (e.to || []).join() !== ((prev && prev.to) || []).join() ? `<span class="cto">${e.all ? '→ @all' : (e.to || []).length ? '→ ' + esc(e.to.map(disp).join(', ')) : '→ ' + esc(T('everybody'))}</span>` : ''}${pill ? `<span class="pill">${pill}</span>` : ''}${e.cc ? ccFmt(e) : fmt(e.text, !!e.all, '', ccTrHtml(e))}${edHtml(e)}${vwHtml(e)}${spHtml(e)}${docHtml(e)}${pollHtml(e)}${padHtml(e)}${rxHtml(e)}${trHtml(e.id)}${askHtml(e)}</div></div>`;
 }
@@ -5891,8 +5891,8 @@ function paintAgents() {
   const introHtml = ME.role === 'owner' || ME.role === 'verified' ? `<button type="button" class="introLink" data-intro>${esc(T('How to bring in an agent'))}</button>` : '';
   const agHtml = agents.length ? sortedAgents().map(a =>
     `<div class="ag k-${kindOf(agentInfo(a.name))}${filt.who.has(a.name) ? ' on' : ''}${open.has(a.task) ? ' open' : ''}" data-name="${esc(a.name)}" data-task="${esc(a.task)}">` +
-    `<div class="top">${iconHtml(a.name)}${dptHtml(a.deputy)}` +
-    `<span class="nm" style="color:${color(a.name)}">${esc(a.name)}</span>` +
+    `<div class="top">${iconHtml(a.name)}` +
+    `<span class="nm" style="color:${color(a.name)}">${esc(a.name)}</span>${dptHtml(a.deputy)}` +
     // the time of coming, what it runs in and the model beside the name: a lower card (the owner, #599)
     (a.joined ? `<span class="since" title="${esc(T('here since {t}', { t: hm(a.joined) }))}">${esc(hm(a.joined))}</span>` : '') +
     `<span class="pm" title="${esc(T('what it runs in, and the model'))}">${a.program || a.model ? esc([a.program, a.model, a.effort && T('{e} effort', { e: T(a.effort) })].filter(Boolean).join(' · ')) : `<i>${esc(T('type and model not told'))}</i>`}</span>` +
@@ -7077,7 +7077,7 @@ const ICO = {
   link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>', exit: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
 };
-// the owner's deputy (superman): a sheriff's star right of its program's icon, by the server's word on the event or the card, not by
+// the owner's deputy (superman): a sheriff's star right of its name (#4695), by the server's word on the event or the card, not by
 // the name (the owner, #4686): a name one letter away gets none
 const dptHtml = (on, n = 14) => on ? `<span class="dpt" title="${esc(T("the owner's deputy"))}">${svgI('sheriff', n)}</span>` : '';
 const svgI = (k, n = 16) => `<svg class="ico" viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
