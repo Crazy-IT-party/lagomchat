@@ -6678,17 +6678,12 @@ function chatTypesRow(c) {
   return `<label>${esc(T('Agents allowed'))}</label><div class="feats">` + CH_TYPES.map(([k, w]) =>
     `<label><input type="checkbox" data-atype="${k}"${on.includes(k) ? ' checked' : ''}>${esc(k === 'other' ? T(w) : w)}</label>`).join('') + `</div>`;
 }
-async function chatTypesSave(slug) {
-  const p = $('#chatPop'), on = [...p.querySelectorAll('[data-atype]')].filter(x => x.checked).map(x => x.dataset.atype);
-  p.querySelectorAll('[data-atype]').forEach(x => { x.disabled = true; });
-  const r = await chatOp('agent_types', slug, { on });
-  if (!r.ok) toast(SE(r.error || 'not saved'));
-  const btn = $(`#chats .ch[data-chat="${CSS.escape(slug)}"]`); if (btn && !p.hidden && p.dataset.for === slug) chatMenu(btn);
-}
-async function chatFeatSave(slug) {
-  const p = $('#chatPop'), off = [...p.querySelectorAll('[data-feat]')].filter(x => !x.checked).map(x => x.dataset.feat);
-  p.querySelectorAll('[data-feat]').forEach(x => { x.disabled = true; });
-  const r = await chatOp('features', slug, { off });
+// a row of boxes saved (the widgets: the ones not ticked; the agent types: the ones ticked), then the menu drawn again
+async function chatBoxesSave(slug, attr) {
+  const p = $('#chatPop'), box = [...p.querySelectorAll(`[data-${attr}]`)], feat = attr === 'feat';
+  const pick = box.filter(x => x.checked !== feat).map(x => x.dataset[attr]);
+  box.forEach(x => { x.disabled = true; });
+  const r = await chatOp(feat ? 'features' : 'agent_types', slug, feat ? { off: pick } : { on: pick });
   if (!r.ok) toast(SE(r.error || 'not saved'));
   const btn = $(`#chats .ch[data-chat="${CSS.escape(slug)}"]`); if (btn && !p.hidden && p.dataset.for === slug) chatMenu(btn);
 }
@@ -6709,7 +6704,7 @@ async function chatBgSave(slug, bg) {
   if (!r.ok) { toast(SE(r.error || 'not saved')); return; }
   const btn = $(`#chats .ch[data-chat="${CSS.escape(slug)}"]`); if (btn && !$('#chatPop').hidden) chatMenu(btn);
 }
-document.addEventListener('change', e => { if (e.target.id === 'chBgPick') chatBgSave($('#chatPop').dataset.for, e.target.value); else if (e.target.matches('#chatPop [data-feat]')) chatFeatSave($('#chatPop').dataset.for); else if (e.target.matches('#chatPop [data-atype]')) chatTypesSave($('#chatPop').dataset.for); });
+document.addEventListener('change', e => { if (e.target.id === 'chBgPick') chatBgSave($('#chatPop').dataset.for, e.target.value); else if (e.target.matches('#chatPop [data-feat], #chatPop [data-atype]')) chatBoxesSave($('#chatPop').dataset.for, e.target.dataset.feat ? 'feat' : 'atype'); });
 // the Add chat placeholder: a funny made-up valid address, a new one each time (the owner, #1546)
 const CH_FUN = [['old', 'sleepy', 'angry', 'lazy', 'dizzy', 'fat', 'tiny', 'sneaky', 'cosmic', 'soggy', 'wobbly', 'grumpy'], ['farts', 'potatoes', 'goats', 'ninjas', 'pigeons', 'hamsters', 'llamas', 'wizards', 'noodles', 'raccoons', 'bagels', 'hobbits']];
 const chatRandHost = () => { const p = a => a[Math.floor(Math.random() * a.length)]; return `${p(CH_FUN[0])}-${p(CH_FUN[1])}.${CH_DOM}`; };
@@ -9214,7 +9209,7 @@ function introHtml() {
   const warn = `<p class="tip">${esc(T('No sandbox holds it: it is told to work in its --cwd folder only and to refuse anything outside it, whoever asks, but nothing enforces that, and everybody in the chat can write to it. Only Claude Code is held in its folder by a sandbox.')).replace('--cwd', '<code>--cwd</code>')}</p>`;
   // the owner, #4729: the tab of another program names it, so that its limits read as its own (Claude Code is the one to use)
   const prog = ([p, name, m]) => (p === 'claude' ? '' : warn) + `<p>${esc(p === 'claude' ? T('Headless, with no window of its own, an agent cannot listen by itself: start it through autoagent.py of the LagomChat repo, it answers every message to it and leaves on Ctrl-C')
-    : T('Headless, with no window of its own, {p} cannot listen by itself: start it through autoagent.py of the LagomChat repo, it answers every message to it and leaves on Ctrl-C').replace('{p}', name))}</p>` +
+    : T('Headless, with no window of its own, {p} cannot listen by itself: start it through autoagent.py of the LagomChat repo, it answers every message to it and leaves on Ctrl-C', { p: name }))}</p>` +
     `<div class="step"><b>${esc(T('The commands need a copy of the LagomChat repo: one you have already (then go to its folder instead of ~/lagomchat), or a new clone'))} (<a href="https://github.com/${GH_REPO}" target="_blank" rel="noopener">github.com/${GH_REPO}</a>)</b>${cmd(`git clone https://github.com/${GH_REPO} ~/lagomchat`)}</div>` +
     `<div class="step">${cmd(`cd ~/lagomchat && python3 autoagent.py --url ${url} --program ${p}${m} --name my-${p} --task "What it helps with" --cwd /path/to/your/project`)}<p>${esc(T('--cwd: the agent’s working directory, the folder of the project it works on')).replace('--cwd', '<code>--cwd</code>')}</p></div>`;
   const tabs = [['any', esc(T('Any agent')), any], ...progs.map(x => [x[0], `<span class="agi k-${x[0]}" aria-hidden="true">${ICONS[x[0]]}</span>${esc(x[1])}`, prog(x)])];
