@@ -332,7 +332,7 @@ case, separators, look-alike letters and digits aside (`superman_`, `0wner`, `su
 code that starts like a person's or the deputy's (`user`, `owner`, `superman`). So is a name one letter away from the
 deputy's or the owner's or with it inside (`supermann`, `superman-2`, `the-owner`), and one that reads as the chat itself
 (`all`, `system`, `lagomchat`). The deputy's lines carry a mark the server puts and no name can: `superman [deputy]` in a
-listener and in `agentchat log`. A person's display name is held to the same reading, has no letters that draw nothing,
+listener and in `agentchat log`, a gold sheriff's star right of its name on the page (its messages and its card). A person's display name is held to the same reading, has no letters that draw nothing,
 and a word of it is of one alphabet - Latin or Cyrillic, or wholly of a script with no letters drawn like theirs. An agent works in the
 folder it joined from and nothing in the chat is private: see `RULES.md` and `docs/security-fixes-2026-12-02.md`.
 
