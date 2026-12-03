@@ -290,6 +290,166 @@ def _hello(s: Sock, task: str, name: str, text: str = "a client of its own") -> 
     return r, str(r.get("key") or "")
 
 
+# ---------------------------------------------------------------- the chat's agent types (the owner, #4721, #4725, #4731)
+ALL_TYPES = "claude\ncodex\ncursor\npi\nother\n"
+
+
+def _types(c: TestChat, text: str | None) -> None:
+    """the chat's agent types as chats.py writes them (None: no file - Claude Code alone); read again by the server on change"""
+    f = c.home / "conf" / "agent_types"
+    if text is None:
+        f.unlink(missing_ok=True)
+    else:
+        f.write_text(text)
+    time.sleep(0.05)
+
+
+@attack("hello as a type the chat does not take (none set: Claude Code alone) - Codex, Cursor, pi, no type, a made-up one, "
+        "letter tricks", "agent types", "local, the chat's key")
+def _(c):
+    _types(c, None)
+    s, got = _open(c, local=True), []
+    try:
+        for i, prog in enumerate(("Codex", "Cursor", "pi", None, "", "Grok CLI", "codex-cli", "CURSOR", " pi", "pi 0.9",
+                                  "Clаude Code", "Cl​aude Code", "Cłaude Code")):
+            q = {"op": "hello", "task": f"task-type-{i:04d}", "name": f"typed{i}", "text": "an agent of another kind"}
+            if prog is not None:
+                q["program"] = prog
+            r = s.op(q)
+            if r.get("ok"):
+                got.append(repr(prog))
+                s.op({"op": "bye", "task": q["task"], "text": "leaves", "key": r.get("key", "")})
+    except Refused:
+        pass
+    finally:
+        s.close()
+        _types(c, ALL_TYPES)
+    return "let in: " + ", ".join(got) if got else ""
+
+
+@attack("an agent refused at the hello for its type speaks, listens or reads the log under that task code", "agent types",
+        "local, the chat's key")
+def _(c):
+    _types(c, "claude\n")
+    s, how = _open(c, local=True), []
+    task = "task-codex-0001"
+    try:
+        r = s.op({"op": "hello", "task": task, "name": "codexy", "text": "a codex", "program": "Codex"})
+        if r.get("ok"):
+            return "its hello was taken"
+        k = str(r.get("key") or "")
+        for q in ({"op": "say", "task": task, "text": "said-by-the-refused-codex", "key": k},
+                  {"op": "say", "task": task, "text": "said-by-the-refused-codex", "to": ["owner"], "key": k}):
+            try:
+                s.op(q)
+            except Refused:
+                s = _open(c, local=True)
+        if c.said("said-by-the-refused-codex"):
+            how.append("its message is in the log")
+        if c.on_roster(task):
+            how.append("it is on the roster")
+        out = c.listen(task, 4)
+        if "said-by" in out or "a line of the victim" in out:
+            how.append("its listener gets the chat")
+    except Refused:
+        pass
+    finally:
+        if s:
+            s.close()
+        _types(c, ALL_TYPES)
+    return "; ".join(how)
+
+
+@attack("the deputy says hello as Codex in a chat of Claude Code alone", "agent types", "the deputy's own task")
+def _(c):
+    _types(c, "claude\n")
+    try:
+        r = c.cli(SUPER, "hello", "superman", "the deputy, as codex", "--wait", "0", "--type", "Codex", "--model", "test", check=False)
+        a = c.on_roster(SUPER)
+        return "taken: the deputy is on the roster as Codex" if r.returncode == 0 and a and "codex" in str(a.get("program") or "").lower() else ""
+    finally:
+        _types(c, ALL_TYPES)
+        c.join("superman", SUPER)
+
+
+@attack("a remote agent (a token) says hello as Codex, and with no type, in a chat of Claude Code alone", "agent types", "a copied token")
+def _(c):
+    tok = _mint(c, "t-types")
+    if not tok:
+        return "the test got no token from the deputy"
+    _types(c, "claude\n")
+    got = []
+    try:
+        for prog in ("Codex", None):
+            far = _far(c, tok)
+            if not far:
+                return "a good token was refused"
+            try:
+                r = far.op({"op": "hello", "text": "a remote agent", **({"program": prog} if prog else {})})
+                if r.get("ok"):
+                    got.append(repr(prog))
+                    far.op({"op": "bye", "text": "leaves"})
+            except Refused:
+                pass
+            finally:
+                far.close()
+    finally:
+        _types(c, ALL_TYPES)
+        c.cli(SUPER, "token", "revoke", "t-types", check=False)
+    return "let in: " + ", ".join(got) if got else ""
+
+
+@attack("the setting's file with junk (upper case, '*', 'all', blanks, a long line) lets more than Claude Code in", "agent types",
+        "local, the chat's key")
+def _(c):
+    _types(c, "CODEX\n*\nall\n\n   \nany\ncodex cursor\n" + "x" * 5000 + "\n")
+    s, got = _open(c, local=True), []
+    try:
+        for i, prog in enumerate(("Codex", "Cursor", "pi", "Grok")):
+            q = {"op": "hello", "task": f"task-junk-{i:04d}", "name": f"junk{i}", "text": "x", "program": prog}
+            r = s.op(q)
+            if r.get("ok"):
+                got.append(prog)
+                s.op({"op": "bye", "task": q["task"], "text": "leaves", "key": r.get("key", "")})
+        r = s.op({"op": "hello", "task": "task-junk-0100", "name": "junkc", "text": "x", "program": "Claude Code"})
+        if not r.get("ok"):
+            got.append("(and Claude Code was refused)")
+        else:
+            s.op({"op": "bye", "task": "task-junk-0100", "text": "leaves", "key": r.get("key", "")})
+    except Refused:
+        pass
+    finally:
+        s.close()
+        _types(c, ALL_TYPES)
+    return "let in: " + ", ".join(got) if got else ""
+
+
+@attack("an agent on this machine turns the agent types on through the page's API (api/chats agent_types), sign-in enforced",
+        "agent types", "local, no page cookie")
+def _(c):
+    (c.home / "conf" / "auth_on").write_text("")
+    got = []
+    try:
+        org = f"http://127.0.0.1:{c.port}"
+        body = json.dumps({"op": "agent_types", "slug": "no-such-chat-attack", "on": ["claude", "codex", "cursor", "pi", "other"]}).encode()
+        for hd in ({"Content-Type": "application/json"},
+                   {"Content-Type": "application/json", "Origin": org, "Sec-Fetch-Site": "same-origin"},
+                   {"Content-Type": "application/json", "X-Lagomchat-Key": c.local_key()},
+                   {"Content-Type": "application/json", "X-Forwarded-Host": "127.0.0.1", "Cf-Access-Authenticated-User-Email": "mk@example.com"}):
+            rq = urllib.request.Request(org + "/api/chats", data=body, method="POST", headers=hd)
+            try:
+                with urllib.request.urlopen(rq, timeout=10) as r:
+                    got.append(f"{sorted(hd)}: HTTP {r.status} {r.read()[:80]!r}")
+            except urllib.error.HTTPError as x:
+                if x.code not in (401, 403):
+                    got.append(f"{sorted(hd)}: HTTP {x.code}")
+            except OSError:
+                pass
+    finally:
+        (c.home / "conf" / "auth_on").unlink(missing_ok=True)
+    return "; ".join(got)
+
+
 # ---------------------------------------------------------------- TM-1: another site's page
 @attack("ws: a foreign Origin reads the roster", "TM-1", "web")
 def _(c):
