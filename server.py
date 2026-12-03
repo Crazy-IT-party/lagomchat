@@ -612,7 +612,8 @@ class Chat:
             "listening": bool(self.listeners.get(a["task"])), "working": a.get("working"), "waiting": a.get("waiting"), "turn_end": a.get("turn_end"), "busy": a.get("busy"), "status": a.get("status"), "prog": a.get("prog"),
             "stats": self.stats.get(a["task"]), "usage": a.get("usage"), "strikes": len(self.strikes.get("agent:" + a["task"], [])),
             "program": a.get("program"), "model": a.get("model"), "effort": a.get("effort"), "color": a.get("color"), "git": a.get("git"),
-            "score": sum(self.scores().get(n, 0) for n in {a["name"], *a.get("was", [])}), "was": a.get("was", [])}
+            "score": sum(self.scores().get(n, 0) for n in {a["name"], *a.get("was", [])}), "was": a.get("was", []),
+            "deputy": a["name"].lower() in DEPUTY}   # the sheriff's star on its card (the owner, #4686)
 
     def roster(self) -> list[dict]:
         """the agents online: joined since the server started, or back since (a listener, an op) - not the log's guess"""
