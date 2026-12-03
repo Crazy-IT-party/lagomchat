@@ -141,6 +141,27 @@ def _media(root: Path, m: dict, dest: Path, ffmpeg: str) -> tuple[str, str]:
     return str(out), ""
 
 
+def msg_text(root: Path, m: dict, dest: Path, ffmpeg: str = "ffmpeg") -> str:
+    """the text of a message as the chat writes it: who it was forwarded from, the text, the path of its file (or a word for it)"""
+    text = _text(m).strip()
+    p, note = _media(root, m, dest, ffmpeg)
+    if m.get("forwarded_from"):
+        text = f'*Forwarded from {m["forwarded_from"]}*' + ("\n" + text if text else "")
+    if p or note:
+        text = (text + "\n" if text else "") + (p or note)
+    return text
+
+
+def reactions(m: dict, people: dict) -> dict:
+    """the message's reactions of the people the chat knows: {emoji: [names]}"""
+    out = {}
+    for x in m.get("reactions") or []:
+        names = [people[str(y.get("from_id"))]["name"] for y in x.get("recent") or [] if str(y.get("from_id")) in people]
+        if x.get("type") == "emoji" and x.get("emoji") and names:
+            out[x["emoji"]] = sorted(set(names))
+    return out
+
+
 def build(path: str, people: dict, dest: Path, known: dict | None = None, ffmpeg: str = "ffmpeg", progress=None) -> dict:
     """the folder as the chat's events. people: the Telegram account id -> {"name", "task"} of the chat. The ids count from 0: the
     chat adds its own next id to them (in the events, their replies, the reactions and the map) at the moment it takes them in.
@@ -149,8 +170,10 @@ def build(path: str, people: dict, dest: Path, known: dict | None = None, ffmpeg
     return build_from(root, d, people, dest, known, ffmpeg, progress)
 
 
-def build_from(root: Path, d: dict, people: dict, dest: Path, known: dict | None = None, ffmpeg: str = "ffmpeg", progress=None) -> dict:
-    """build of what is already read: `d` as result.json has it, its files under `root` (tgsync.py fetches them so)"""
+def build_from(root: Path, d: dict, people: dict, dest: Path, known: dict | None = None, ffmpeg: str = "ffmpeg", progress=None,
+               old_ref=None) -> dict:
+    """build of what is already read: `d` as result.json has it, its files under `root` (tgsync.py fetches them so). old_ref:
+    a Telegram id -> the reply pointer of the chat's message brought in before (the sync: an answer to an older message)"""
     known, new = known or {}, {}
     dest.mkdir(parents=True, exist_ok=True)
     msgs = sorted((m for m in d["messages"] if m.get("type") in ("message", "service")), key=lambda m: (int(m.get("date_unixtime") or 0), int(m.get("id") or 0)))
@@ -170,12 +193,7 @@ def build_from(root: Path, d: dict, people: dict, dest: Path, known: dict | None
             sec, why = int(m.get("duration_seconds") or 0), str(m.get("discard_reason") or "")
             text = "[phone call" + (f": {sec // 60}:{sec % 60:02d}" if sec else f": {why}" if why else "") + "]"
         else:
-            text = _text(m).strip()
-            p, note = _media(root, m, dest, ffmpeg)
-            if m.get("forwarded_from"):
-                text = f'*Forwarded from {m["forwarded_from"]}*' + ("\n" + text if text else "")
-            if p or note:
-                text = (text + "\n" if text else "") + (p or note)
+            text = msg_text(root, m, dest, ffmpeg)
             if not text:
                 continue
         e = {"id": nid, "ts": float(int(m.get("date_unixtime") or 0)), "kind": "msg", "agent": who["name"], "task": who["task"], "text": text, "tg": int(m["id"])}
@@ -184,10 +202,10 @@ def build_from(root: Path, d: dict, people: dict, dest: Path, known: dict | None
         r = by_new.get(m.get("reply_to_message_id"))
         if r:
             e["reply"] = {"id": r["id"], "agent": r["agent"], "text": " ".join(r["text"].split())[:140]}
-        for x in m.get("reactions") or []:
-            names = [people[str(y.get("from_id"))]["name"] for y in x.get("recent") or [] if str(y.get("from_id")) in people]
-            if x.get("type") == "emoji" and x.get("emoji") and names:
-                reacts.setdefault(nid, {})[x["emoji"]] = sorted(set(names))
+        elif old_ref and old_ref(m.get("reply_to_message_id")):   # a message the chat has from before: its own id, as it is
+            e["reply"] = dict(old_ref(m["reply_to_message_id"]), abs=True)
+        if rs := reactions(m, people):
+            reacts[nid] = rs
         evs.append(e)
         by_new[m["id"]] = e
         new[str(m["id"])] = nid

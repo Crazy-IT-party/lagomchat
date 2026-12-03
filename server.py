@@ -892,7 +892,7 @@ class Chat:
         base = self.next_id
         for e in evs:
             e["id"] += base
-            if e.get("reply"):
+            if e.get("reply") and not e["reply"].pop("abs", False):   # abs: a message the chat had before, its id as it is
                 e["reply"]["id"] += base
         od = import_order(self.events, evs)
         with self.jsonl.open("a") as f, self.txt.open("a") as g:
@@ -1402,7 +1402,13 @@ class Chat:
         text = text.strip()[:8000]
         if not text or text == e["text"]:
             return ""
-        now = round(time.time(), 3)
+        await self.set_text(e, text, round(time.time(), 3))
+        print(f"[edit] #{mid} by {me.get('name')}", flush=True)
+        return ""
+
+    async def set_text(self, e: dict, text: str, now: float) -> None:
+        """a message's new text, kept in the edits and shown on the pages as edited: by its author, or as Telegram has it now"""
+        mid = e["id"]
         with self.edits_file.open("a") as f:
             f.write(json.dumps({"id": mid, "ts": now, "text": text, "was": e["text"]}, ensure_ascii=False) + "\n")
         e["text"], e["edited"] = text, now
@@ -1411,8 +1417,6 @@ class Chat:
         await self.talks_forget({mid})
         self.pics_of(e)
         await self.tell_seers(mid, {"type": "edit", "id": mid, "text": text, "edited": now})
-        print(f"[edit] #{mid} by {me.get('name')}", flush=True)
-        return ""
 
     def views_key(self, mid: int) -> str:
         return f"{DATA.name}:{mid}"
@@ -1691,6 +1695,8 @@ class Chat:
         await self.fanout(e)
         if kind in ("msg", "remind") and PUSH.subs and not e.get("cc"):
             asyncio.create_task(push_out(self, e))           # Web Push to the people whose pages are closed (the owner, #1445)
+        if kind == "msg" and not e.get("cc"):
+            TGS_WAKE.set()                                       # the sync with Telegram sends it, if the chat has one (#4756)
         if kind == "msg" and "://" in e["text"]:
             await pk_from_msg(e)                               # a tracking link is a parcel of the widget too (the owner, #21962)
         if kind == "msg" and a["task"] not in self.agents:
@@ -8694,57 +8700,200 @@ async def api_import(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "state": _imp_view()})
 
 
-# the sync from Telegram (tgsync.py, the owner #4417): the config folder's tg_sync.json names a Telegram chat, and every few
-# minutes its messages newer than the last one brought in come as an import does - as the owner's account (the install's
-# telegram/ folder) and the person the earlier imports made of the other one. No agent is woken by them; the pages show them
+# the sync with Telegram (tgsync.py, the owner #4417, #4756): the config folder's tg_sync.json names a Telegram chat, and every
+# few minutes its messages newer than the last one brought in come as an import does - as the owner's account (the install's
+# telegram/ folder) and the person the earlier imports made of the other one. No agent is woken by them; the pages show them.
+# Every look also takes the last tgsync.RECHECK messages again: an edit and a reaction made in Telegram since are made here.
+# The other way: a message written in the chat goes into Telegram from the owner's account within seconds - the owner's own, or
+# everybody's under their name ("out": "all" in tg_sync.json) - and joins the map, so it never comes back
 TGS_STATE = DATA / "tg_sync.json"
+TGS_REACTS = DATA / "tg_reacts.json"     # what Telegram had on each message at the last look: a change there is applied here
+TGS_WAKE = asyncio.Event()               # a message of the chat to send: the loop goes at once, not at its next minute
+
+
+def _tgs_who(u: str, me: int, name: str = "") -> dict | None:
+    """a Telegram account (user<id>) in this chat: the one that fetched is the owner, any other the person an earlier import or
+    sync made of it (its messages' task user:tg:<id>), else - given the name it has in Telegram - a new person; None: unknown"""
+    if u == f"user{me}":
+        return {"name": USER["name"], "task": USER["task"]}
+    task = "user:tg:" + re.sub(r"\D", "", u)
+    old = next((e for e in reversed(chat.events) if e.get("task") == task), None)
+    if old:
+        return {"name": old["agent"], "task": task}
+    n = _name_of(name) if name else ""
+    return {"name": n or "tg" + re.sub(r"\D", "", u), "task": task} if name else None
 
 
 def _tgs_people(d: dict) -> dict:
-    """the accounts of the fetched messages: the one that fetched them is the owner, any other the person an earlier import or
-    sync made of it (its messages' task user:tg:<id>), else a new person under the name it has in Telegram"""
+    """the accounts of the fetched messages, and of the reactions on them that the chat knows"""
     out = {}
     for m in d["messages"]:
-        u = str(m.get("from_id") or m.get("actor_id") or "")
-        if not u or u in out:
-            continue
-        if u == f'user{d["me"]}':
-            out[u] = {"name": USER["name"], "task": USER["task"]}
-            continue
-        task = "user:tg:" + re.sub(r"\D", "", u)
-        old = next((e for e in reversed(chat.events) if e.get("task") == task), None)
-        name = old["agent"] if old else _name_of(str(m.get("from") or "")) or "tg" + re.sub(r"\D", "", u)
-        out[u] = {"name": name, "task": task}
+        for u, nm in [(str(m.get("from_id") or m.get("actor_id") or ""), str(m.get("from") or "") or "?")] + \
+                     [(str(y.get("from_id") or ""), "") for x in m.get("reactions") or [] for y in x.get("recent") or []]:
+            if u and u not in out and (w := _tgs_who(u, d["me"], nm)):
+                out[u] = w
     return out
 
 
+def _tgs_state() -> dict:
+    try:
+        st = json.loads(TGS_STATE.read_text())
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _tgs_load_reacts() -> dict:
+    try:
+        return {int(k): v for k, v in json.loads(TGS_REACTS.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+async def _tgs_reacts(mid: int, tg: dict, was: dict | None) -> None:
+    """the reactions Telegram has on a message now (tg: {emoji: [names]}) made the chat's: what was added there since the last look
+    is added, what was taken away is taken; the chat's own (of a person not in Telegram, or one made on the page) stay"""
+    r = chat.reacts.get(mid, {})
+    if was is None:                                        # not looked at before: Telegram's are added, nothing is taken (an emoji of
+        was = {}                                           # the owner's on the page cannot be told from one he made in Telegram)
+    new = {k: list(v) for k, v in r.items()}
+    for emo in set(tg) | set(was):
+        now_, old_ = set(tg.get(emo, [])), set(was.get(emo, []))
+        names = new.setdefault(emo, [])
+        names[:] = [n for n in names if n not in old_ - now_] + sorted(n for n in now_ - old_ if n not in names)
+    new = {k: v for k, v in new.items() if v}
+    if new != r:
+        chat.reacts[mid] = new
+        await chat.react_send(mid)
+
+
+async def _tgs_recheck(cl, peer: int, upto: int, known: dict, me: int) -> int:
+    """the last messages looked at again: Telegram's edits and reactions since the last look made here. Returns how many changed"""
+    first = {}                                              # the chat's id -> its first Telegram id (a message sent in parts)
+    for k, v in known.items():
+        if k.isdigit() and (v not in first or int(k) < first[v]):
+            first[v] = int(k)
+    byid = {e["id"]: e for e in chat.events[-20000:] if e["kind"] == "msg"}
+
+    def ev(tid: int) -> dict | None:
+        mid = known.get(str(tid))
+        e = byid.get(mid) if mid is not None and first.get(mid) == tid else None
+        return e if e and mid not in chat.deleted else None
+
+    def edited(tid: int, t: int) -> bool:
+        e = ev(tid)
+        return bool(e and t > (e.get("edited") or 0) + 1)
+    root = (IMPORT_DIR / str(peer) / "sync").resolve()
+    ms = await tgsync.recheck(cl, peer, upto, root, edited)
+    people = _tgs_people({"messages": ms, "me": me})
+    seen, n = _tgs_load_reacts(), 0
+    for m in ms:
+        e = ev(int(m["id"]))
+        if not e:
+            continue
+        if "text_entities" in m and edited(int(m["id"]), int(m.get("edited_unixtime") or 0)):   # the whole message: an edit
+            text = await asyncio.to_thread(tgimport.msg_text, root, m, IMPORT_DIR / str(peer), FFMPEG)
+            if text and text != e["text"]:
+                await chat.set_text(e, text, float(int(m["edited_unixtime"])))
+                n += 1
+                print(f'[tgsync] #{e["id"]} edited in Telegram', flush=True)
+        tg = tgimport.reactions(m, people)
+        if tg != seen.get(e["id"]):
+            await _tgs_reacts(e["id"], tg, seen.get(e["id"]))
+            seen[e["id"]] = tg
+    TGS_REACTS.write_text(json.dumps({str(k): v for k, v in sorted(seen.items())[-500:]}, ensure_ascii=False))
+    return n
+
+
 async def _tgs_once(cl, peer: int) -> int:
-    """one look: what came since the last one, brought in. Returns how many messages"""
+    """one look: what came since the last one, brought in; the last messages looked at again. Returns how many messages came"""
     async with IMP_LOCK:
         f, known = _imp_known(str(peer))
-        try:
-            st = json.loads(TGS_STATE.read_text())
-            last = int(st.get("last") or 0) if int(st.get("peer") or 0) == peer else 0
-        except (OSError, ValueError, AttributeError, TypeError):
-            last = 0
+        st = _tgs_state()
+        last = int(st.get("last") or 0) if int(st.get("peer") or 0) == peer else 0
         after = max([last] + [int(k) for k in known if k.isdigit()])
         root = (IMPORT_DIR / str(peer) / "sync").resolve()
         d = await tgsync.fetch(cl, peer, after, root)
         n = 0
         if d["messages"]:
-            r = await asyncio.to_thread(tgimport.build_from, root, d, _tgs_people(d), IMPORT_DIR / str(peer), known, FFMPEG)
+            refs = {m["reply_to_message_id"]: chat.reply_ref(known[str(m["reply_to_message_id"])]) for m in d["messages"]
+                    if str(m.get("reply_to_message_id")) in known}       # an answer to a message the chat has from before
+            r = await asyncio.to_thread(tgimport.build_from, root, d, _tgs_people(d), IMPORT_DIR / str(peer), known, FFMPEG, None, refs.get)
             if r["events"]:
                 base, n = _imp_take(r, f, known), len(r["events"])
                 for e in r["events"]:
                     await chat.to_pages(e)
                 print(f'[tgsync] {d["name"]!r}: {n} messages from #{base}, {r["skipped"]} left out', flush=True)
-        TGS_STATE.write_text(json.dumps({"peer": peer, "last": d["last"], "t": round(time.time())}))
+        if d["last"]:
+            await _tgs_recheck(cl, peer, d["last"], known, d["me"])
+        TGS_STATE.write_text(json.dumps(dict(st, peer=peer, last=d["last"], t=round(time.time()))))
         shutil.rmtree(root, ignore_errors=True)               # what was kept is in the import's folder (a hard link or a copy)
         return n
 
 
+def _tgs_files(text: str) -> tuple[str, list[str]]:
+    """a message's text without the pictures, videos and sounds of the chat it names, and those files (they go to Telegram as files)"""
+    files = []
+    for m in EXPORT_MEDIA_RE.finditer(text):
+        p = Path(m.group(0))
+        with contextlib.suppress(OSError, ValueError):
+            if UPLOADS.resolve() in p.resolve().parents and p.is_file() and str(p) not in files:
+                files.append(str(p))
+    for x in files:
+        text = text.replace(x, "")
+    text = re.sub(r"[ \t]+\n", "\n", re.sub(r"(?<=\S) {2,}(?=\S)", " ", text))
+    return re.sub(r"\n{3,}", "\n\n", text).strip(), files[:10]
+
+
+async def _tgs_out(cl, peer: int, who: str) -> int:
+    """the chat's messages since the last send go into Telegram (who: "owner" - his own only, "all" - the others' too, under their
+    name). The first time it only marks where the chat is: what was before stays here. Returns how many went"""
+    async with IMP_LOCK:
+        st = _tgs_state()
+        if int(st.get("peer") or 0) != peer or "out" not in st:
+            TGS_STATE.write_text(json.dumps(dict(st, peer=peer, out=chat.next_id - 1)))
+            return 0
+        f, known = _imp_known(str(peer))
+        mine = set(known.values())
+        tg_of = {}
+        for k, v in known.items():
+            if k.isdigit() and (v not in tg_of or int(k) < tg_of[v]):
+                tg_of[v] = int(k)
+        out, n = int(st["out"]), 0
+        for e in [x for x in chat.events if x["id"] > out]:
+            if e["kind"] != "msg" or e["id"] in mine or e["id"] in chat.deleted or e.get("cc") or e.get("tg") is not None:
+                continue
+            if who != "all" and e["task"] != USER["task"]:
+                continue
+            text, files = _tgs_files(e["text"])
+            if e["task"] != USER["task"]:
+                text = f'{e["agent"]}: {text}' if text else f'{e["agent"]}:'
+            if not text and not files:
+                continue
+            try:
+                ids = await tgsync.send(cl, peer, text, files, tg_of.get((e.get("reply") or {}).get("id"), 0))
+            except (OSError, asyncio.TimeoutError):
+                raise                                         # the network: the same message again at the next go
+            except Exception as x:
+                if "FloodWait" in type(x).__name__:
+                    raise
+                print(f'[tgsync] #{e["id"]} not sent to Telegram: {type(x).__name__}: {str(x)[:200]}', flush=True)
+                ids = []                                      # Telegram will not take it (too big, a kind it refuses): left here
+            known.update({str(i): e["id"] for i in ids})
+            f.write_text(json.dumps(known))
+            st["out"] = max(int(st["out"]), e["id"])
+            TGS_STATE.write_text(json.dumps(st))
+            n += 1
+        st["out"] = max(int(st["out"]), chat.next_id - 1)
+        TGS_STATE.write_text(json.dumps(st))
+        if n:
+            print(f"[tgsync] {n} messages of the chat sent to Telegram", flush=True)
+        return n
+
+
 async def tgsync_loop() -> None:
-    """the chat's tg_sync.json and the install's Telegram login looked at every minute; a look at Telegram every `every` s"""
+    """the chat's tg_sync.json and the install's Telegram login looked at every minute, and at once when the chat has a message
+    to send; a look at Telegram every `every` s"""
     said, cl, key = "", None, None
     while True:
         why = ""
@@ -8761,12 +8910,9 @@ async def tgsync_loop() -> None:
                 if not await cl.is_user_authorized():
                     why = "the Telegram login is no longer valid: .lagomchat/venv/bin/python tgsync.py login"
                 else:
-                    try:
-                        t = json.loads(TGS_STATE.read_text()).get("t") or 0
-                    except (OSError, ValueError, AttributeError):
-                        t = 0
-                    if time.time() - t >= c["every"] - 5:
+                    if time.time() - (_tgs_state().get("t") or 0) >= c["every"] - 5:
                         await _tgs_once(cl, c["peer"])
+                    await _tgs_out(cl, c["peer"], c["out"])
         except ImportError:
             why = "no telethon in the chat's python: pip install telethon"
         except Exception as x:
@@ -8777,7 +8923,9 @@ async def tgsync_loop() -> None:
             if why != "off" or said:
                 print(f"[tgsync] {why or 'on'}", flush=True)
             said = why
-        await asyncio.sleep(60)
+        TGS_WAKE.clear()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(TGS_WAKE.wait(), 60)
 
 
 # ---------------------------------------------------------------- export (the owner, 2026-11-07, #261)

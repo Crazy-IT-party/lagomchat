@@ -1,4 +1,4 @@
-"""agentchat: a Telegram chat kept in sync with a chat, one way, from Telegram (the owner, #4417).
+"""agentchat: a Telegram chat kept in sync with a chat, both ways (the owner, #4417, #4756).
 
 The manual import (tgimport.py) takes the folder Telegram Desktop exported. This fetches the same thing by itself: the chat's
 server, every few minutes, asks Telegram as the owner's own account (MTProto, Telethon: a bot cannot read a personal chat) for
@@ -8,9 +8,13 @@ with a folder imported by hand before or after.
 
     the account    one for the whole install: .lagomchat/telegram/api.json ({"api_id", "api_hash"} of my.telegram.org) and
                    session.txt (the login), made once in a terminal by `.lagomchat/venv/bin/python tgsync.py login`; both 0600
-    the chat       its config folder's tg_sync.json: {"peer": <the Telegram id of the chat>, "every": <seconds, 300 if left out>}
+    the chat       its config folder's tg_sync.json: {"peer": <the Telegram id of the chat>, "every": <seconds, 300 if left out>,
+                   "out": "owner" (his messages of the chat go to Telegram) or "all" (everybody's, under their name)}
                    (`tgsync.py on <chat> <peer> [every]` writes it, `off <chat>` takes it away, `dialogs` lists the ids)
-    what is not    an edit or a reaction made in Telegram after the message was brought in; messages deleted there stay here
+    changed there  the last RECHECK messages are looked at again every time: an edit or a reaction made in Telegram since
+                   is made here too; messages deleted there stay here
+    the other way  a message written in the chat goes into the Telegram chat from the owner's account (`send`); what came so
+                   joins the map of what is there, so it never comes back as a message of its own
 
 The server's side is tgsync_loop in server.py.
 """
@@ -26,6 +30,9 @@ HERE = Path(__file__).resolve().parent
 EVERY = 300                  # s between two looks, when tg_sync.json does not say
 FIRST = 200                  # a chat never imported before: this many of its last messages
 BATCH = 3000                 # at most this many messages in one look; the rest come at the next
+RECHECK = 50                 # the last this many messages looked at again every time: edits and reactions made since (#4756)
+TEXT_MAX = 4096              # Telegram's longest message; a longer one goes in parts
+CAPTION = 1024               # ... and the longest text under a file
 FILE_MAX = 200 * 2 ** 20     # a file over this is left in Telegram ("not in the export"), as Telegram Desktop does by default
 KIND = {"MessageEntityBold": "bold", "MessageEntityItalic": "italic", "MessageEntityUnderline": "underline",
         "MessageEntityStrike": "strikethrough", "MessageEntityCode": "code", "MessageEntityPre": "pre",
@@ -53,10 +60,11 @@ def creds() -> tuple[dict, str] | None:
 
 
 def conf(conf_dir: Path) -> dict | None:
-    """the chat's tg_sync.json: {"peer": int, "every": s}, or None: the chat is not synced"""
+    """the chat's tg_sync.json: {"peer": int, "every": s, "out": "owner" | "all" - whose messages of the chat go to Telegram}, or
+    None: the chat is not synced"""
     try:
         c = json.loads((conf_dir / "tg_sync.json").read_text())
-        return {"peer": int(c["peer"]), "every": max(60, int(c.get("every") or EVERY))}
+        return {"peer": int(c["peer"]), "every": max(60, int(c.get("every") or EVERY)), "out": "all" if c.get("out") == "all" else "owner"}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -132,7 +140,7 @@ async def _file(cl, m, root: Path) -> dict:
     return x
 
 
-async def _one(cl, m, root: Path) -> dict | None:
+async def _one(cl, m, root: Path, me: int = 0) -> dict | None:
     """a Telethon message as a message of Telegram Desktop's result.json (the fields tgimport reads)"""
     from telethon.tl.types import MessageActionPhoneCall, MessageService
     d = {"id": m.id, "date_unixtime": str(int(m.date.timestamp())), "from_id": f"user{m.sender_id}" if m.sender_id else ""}
@@ -166,29 +174,45 @@ async def _one(cl, m, root: Path) -> dict | None:
         d["forwarded_from"] = who or "?"
     if m.media:
         d.update(await _file(cl, m, root))
-    rs = []
+    if rs := _reacts(m, me):
+        d["reactions"] = rs
+    return d
+
+
+def _reacts(m, me: int = 0) -> list[dict]:
+    """the message's reactions as the export has them: [{"type": "emoji", "emoji", "recent": [{"from_id"}]}]. A chat of two
+    may not list who reacted: there the account's own pick is its own (chosen), the rest of the count the other one's"""
+    from telethon.tl.types import PeerUser
+    rs, who = [], []
     for r in (m.reactions.recent_reactions or []) if m.reactions else []:
-        emo = getattr(r.reaction, "emoticon", None)
-        uid = getattr(r.peer_id, "user_id", None)
+        who.append((getattr(r.reaction, "emoticon", None), getattr(r.peer_id, "user_id", None)))
+    if not who and m.reactions and me and isinstance(m.peer_id, PeerUser):
+        for r in m.reactions.results or []:
+            emo = getattr(r.reaction, "emoticon", None)
+            mine = r.chosen_order is not None
+            who += [(emo, me)] * mine + [(emo, m.peer_id.user_id)] * (r.count > mine)
+    for emo, uid in who:
         if emo and uid:
             x = next((y for y in rs if y["emoji"] == emo), None)
             if not x:
                 x = {"type": "emoji", "emoji": emo, "recent": []}
                 rs.append(x)
             x["recent"].append({"from_id": f"user{uid}"})
-    if rs:
-        d["reactions"] = rs
-    return d
+    return rs
+
+
+async def _ent(cl, peer: int):
+    try:
+        return await cl.get_entity(peer)
+    except ValueError:                                        # a new session knows nobody yet: the dialogs teach it
+        await cl.get_dialogs()
+        return await cl.get_entity(peer)
 
 
 async def fetch(cl, peer: int, after: int, root: Path) -> dict:
     """the messages of `peer` after the id `after` (0: the last FIRST of them) as an export's result.json: {"id", "name", "type",
     "messages"} with their media under root, and "me" - the Telegram id of the account that fetched them"""
-    try:
-        ent = await cl.get_entity(peer)
-    except ValueError:                                        # a new session knows nobody yet: the dialogs teach it
-        await cl.get_dialogs()
-        ent = await cl.get_entity(peer)
+    ent = await _ent(cl, peer)
     me = await cl.get_me()
     if after:
         msgs = [m async for m in cl.iter_messages(ent, min_id=after, reverse=True, limit=BATCH)]
@@ -196,12 +220,52 @@ async def fetch(cl, peer: int, after: int, root: Path) -> dict:
         msgs = list(reversed([m async for m in cl.iter_messages(ent, limit=FIRST)]))
     out = []
     for m in msgs:
-        d = await _one(cl, m, root)
+        d = await _one(cl, m, root, me.id)
         if d:
             out.append(d)
     from telethon.tl.types import User
     return {"id": peer, "name": _name(ent), "type": "personal_chat" if isinstance(ent, User) else "chat", "messages": out,
             "me": me.id, "last": max((m.id for m in msgs), default=after)}
+
+
+async def recheck(cl, peer: int, upto: int, root: Path, edited) -> list[dict]:
+    """the last RECHECK messages of `peer` up to the id `upto` looked at again, for what changed in Telegram after they came:
+    [{"id", "from_id", "edited_unixtime"?, "reactions"?}]; a message `edited(id, unix time)` says is edited since it came is
+    the whole of it, as fetch gives it (its text, its file under root)"""
+    from telethon.tl.types import MessageService
+    ent, out, me = await _ent(cl, peer), [], (await cl.get_me()).id
+    async for m in cl.iter_messages(ent, limit=RECHECK, offset_id=upto + 1):
+        if isinstance(m, MessageService):                     # a call, a pin: nothing to edit or react to
+            continue
+        t = int(m.edit_date.timestamp()) if m.edit_date and not m.edit_hide else 0
+        if t and edited(m.id, t):
+            d = await _one(cl, m, root, me)
+            if d:
+                out.append(d)
+            continue
+        d = {"id": m.id, "type": "message", "from_id": f"user{m.sender_id}" if m.sender_id else "", "reactions": _reacts(m, me)}
+        if t:
+            d["edited_unixtime"] = str(t)
+        out.append(d)
+    return out
+
+
+async def send(cl, peer: int, text: str, files: list[str], reply: int = 0) -> list[int]:
+    """a message of the chat into `peer` (the chat -> Telegram, the owner #4756): the text as it is (no marks read in it), the
+    pictures and videos it names as files under it. Returns the Telegram ids of its parts"""
+    ent, ids = await _ent(cl, peer), []
+    reply = reply or None
+    if files:
+        cap = text if len(text) <= CAPTION else ""
+        if not cap and text:
+            ids.append((await cl.send_message(ent, text[:TEXT_MAX], reply_to=reply, parse_mode=None, link_preview=False)).id)
+        r = await cl.send_file(ent, files if len(files) > 1 else files[0], caption=cap or None, reply_to=reply, parse_mode=None)
+        ids += [x.id for x in (r if isinstance(r, list) else [r])]
+    else:
+        for i in range(0, len(text), TEXT_MAX):
+            ids.append((await cl.send_message(ent, text[i:i + TEXT_MAX], reply_to=reply if not i else None, parse_mode=None,
+                                              link_preview=False)).id)
+    return ids
 
 
 # ---------------------------------------------------------------- the terminal: the login, which chat is synced
@@ -257,13 +321,14 @@ def main(a: list[str]) -> None:
         asyncio.run(_dialogs())
     elif a[:1] == ["on"] and len(a) >= 3:
         f = _chat_conf(a[1]) / "tg_sync.json"
-        f.write_text(json.dumps({"peer": int(a[2]), "every": int(a[3]) if len(a) > 3 else EVERY}) + "\n")
+        f.write_text(json.dumps({"peer": int(a[2]), "every": int(a[3]) if len(a) > 3 else EVERY,
+                                 "out": "all" if a[4:5] == ["all"] else "owner"}) + "\n")
         print(f"{f}: synced from Telegram {a[2]}; the chat's server picks it up within a minute")
     elif a[:1] == ["off"] and len(a) >= 2:
         (_chat_conf(a[1]) / "tg_sync.json").unlink(missing_ok=True)
         print(f"{a[1]}: not synced any more")
     else:
-        print(__doc__.split("\n\n")[0] + "\n\nusage: tgsync.py login | dialogs | on <chat> <peer id> [every s] | off <chat>")
+        print(__doc__.split("\n\n")[0] + "\n\nusage: tgsync.py login | dialogs | on <chat> <peer id> [every s] [owner|all] | off <chat>")
 
 
 if __name__ == "__main__":

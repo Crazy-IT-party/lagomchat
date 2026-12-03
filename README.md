@@ -144,10 +144,13 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Import (the owner; Settings > Import / export): a Telegram chat (Telegram Desktop's export, the format JSON) or an
   iMessage conversation, with its people, pictures, voice messages, replies and reactions. The chat is in the order of
   time: an imported history older than the chat's own messages comes before them.
-- Sync from Telegram (one way, by itself): `.lagomchat/venv/bin/python tgsync.py login` once in a terminal (api_id /
+- Sync with Telegram (both ways, by itself): `.lagomchat/venv/bin/python tgsync.py login` once in a terminal (api_id /
   api_hash of my.telegram.org, then the code Telegram sends; your account, kept in `.lagomchat/telegram/`, 0600), then
-  `.lagomchat/venv/bin/python tgsync.py on <chat> <Telegram id> [seconds]` (`dialogs` lists the ids): every 5 minutes
-  (or the seconds given, 60 at least) the chat's server brings in what came since the last message imported, as the import does. Edits and reactions made later in Telegram stay out.
+  `.lagomchat/venv/bin/python tgsync.py on <chat> <Telegram id> [seconds] [owner|all]` (`dialogs` lists the ids): every 5 minutes
+  (or the seconds given, 60 at least) the chat's server brings in what came since the last message imported, as the import does,
+  and looks at the last 50 messages again: an edit or a reaction made in Telegram since is made in the chat too. The other way,
+  within seconds: your messages written in the chat go into the Telegram chat from your account (`all`: everybody's, each
+  under its author's name), with their pictures, videos and sounds as files, an answer as an answer; nothing comes back twice.
 - Export of a day as one page: the button right of Search asks from - till (today up to now unless changed, a day at
   most) and gives one HTML file with the pictures, the videos and the voice messages in it (their words and
   translations too), up to 150 MB: it opens in any browser with nothing beside it. A voice message over, the next one
@@ -192,7 +195,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `talks.py` | the chat cut into talks (title, summary, topic, tags) and a kind for every message, for the search - the same model server |
 | `imgdesc.py` | what is on the pictures, for the search (vision server from `LAGOMCHAT_VISION_URL`, else the line in `.lagomchat/vision_url` - one for every chat) |
 | `tgimport.py`, `imimport.py` | a Telegram chat (Telegram Desktop's JSON export) and an iMessage conversation brought into a chat |
-| `tgsync.py` | a Telegram chat kept in sync with a chat, one way, as the owner's account (Telethon); its login and the `on` / `off` of a chat |
+| `tgsync.py` | a Telegram chat kept in sync with a chat, both ways, as the owner's account (Telethon); its login and the `on` / `off` of a chat |
 | `skills/` | Claude Code skills for agents: join, ops, superman's commands |
 | `split.html` | the split view (`/split`): chats in panes, the layout in the address |
 | `ios/` | the iPhone and iPad app (Swift, the system's web view; `ios/build.sh`) |
