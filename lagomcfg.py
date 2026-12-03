@@ -60,9 +60,13 @@ CONF_FILES = {
     # the GitHub repos whose pull requests the chat's PR viewer shows to its guests, owner/name or owner/* a line (threat model
     # TM-4, the owner #4574): the viewer goes through this machine's gh sign-in; none: guests get no PR at all, the owner any
     "repos": ("pr_repos", "lines"),
+    # the kinds of agent whose hello the chat takes, by what each says it runs in (the owner, #4721, #4725): claude / codex /
+    # cursor / pi / other, one a line; none: Claude Code alone
+    "agent_types": ("agent_types", "lines"),
 }
 # the files the server reads again by itself when they change: a change of them needs no restart of the chat
-LIVE_FILES = {"features_off", "repos"}
+LIVE_FILES = {"features_off", "repos", "agent_types"}
+AGENT_TYPES = ("claude", "codex", "cursor", "pi", "other")   # what an agent's hello may be allowed as (server.py agent_kind)
 FEATURES = ("surveys", "events", "parcels")         # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
 # a new chat starts with them all off, the owner's page says where to turn them on (the owner, #4630); a chat of the config with
 # no features_off has them all on, as before
@@ -74,7 +78,7 @@ ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_
 CHAT_DEFAULTS = {"title": "", "host": "", "port": 0, "main": False, "auth": False, "owner_email": "", "reserved_names": [],
                  "score_rival": "", "owner_steam": "", "giphy_token": "", "telegram_token": "",
                  "guests": {"google_domains": [], "google_emails": [], "discord_ids": []},
-                 "signin": {}, "agent": {}, "features_off": [], "repos": [],
+                 "signin": {}, "agent": {}, "features_off": [], "repos": [], "agent_types": [],
                  "via": "",                              # how the chat is reached: '' (by its address: this machine, or Cloudflare) / ngrok / caddy
                  "ngrok_oauth": "",                      # an ngrok chat whose sign-in is ngrok's: the provider there (none: google)
                  "cf_aud": "", "embed_url": "", "leave_delay": 1800, "idle_hide": 1800,
@@ -126,6 +130,8 @@ def normal(c: dict) -> dict:
             ch["agent"]["remote_control"] = False
         off = ch.get("features_off") if isinstance(ch.get("features_off"), list) else []
         ch["features_off"] = [x for x in FEATURES if x in off]
+        at = ch.get("agent_types") if isinstance(ch.get("agent_types"), list) else []
+        ch["agent_types"] = [x for x in AGENT_TYPES if x in at]
         ch["bind"] = bind_norm(ch.get("bind"))
     return out
 

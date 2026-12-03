@@ -13,6 +13,9 @@
                                           the chat's round icon on the rail: a monogram in a colour, or a picture
     chats.py features <slug> [--off <surveys,events,parcels | "">]
                                           the side panel's widgets the chat goes without (none named: all on; a new chat: all off); alone: what is off
+    chats.py agent-types <slug> [--on <claude,codex,cursor,pi,other>]
+                                          the kinds of agent whose hello the chat takes, by what each says it runs in (none:
+                                          Claude Code alone); alone: which they are
     chats.py delete <slug>                stop it, take away its Cloudflare apps, route and DNS name and its LaunchAgent; its conf
                                           and data go to ~/.local/share/agentchat-deleted/<slug>-<time> (not erased)
     add --json to any: the answer as JSON (the page's sidebar uses it)
@@ -114,7 +117,7 @@ def title_of(c: dict) -> str:
 def listing(reg: dict) -> list[dict]:
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or []} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"]} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -385,6 +388,22 @@ def features(slug: str, off: str | None) -> dict:
     return {"slug": slug, "off": c.get("features_off") or []}
 
 
+def agent_types(slug: str, on: str | None) -> dict:
+    """the kinds of agent whose hello the chat takes (the owner, #4721): claude, codex, cursor, pi, other; none given: Claude Code"""
+    reg = load()
+    c = reg.get(slug)
+    if not c:
+        raise Fail(f"no chat {slug!r}")
+    if on is not None:
+        v = [x for x in (w.strip() for w in on.split(",")) if x]
+        bad = [x for x in v if x not in lagomcfg.AGENT_TYPES]
+        if bad:
+            raise Fail(f"no such agent type {bad[0]!r}: {', '.join(lagomcfg.AGENT_TYPES)}")
+        c["agent_types"] = [x for x in lagomcfg.AGENT_TYPES if x in v] or ["claude"]
+        save(reg)
+    return {"slug": slug, "types": c.get("agent_types") or ["claude"]}
+
+
 def main() -> None:
     a = [x for x in sys.argv[1:] if x != "--json"]
     js = "--json" in sys.argv
@@ -411,6 +430,8 @@ def main() -> None:
             r = icon(a[0], opt("--text"), opt("--color"), opt("--img"), "--noimg" in a, opt("--bg"))
         elif cmd == "features" and a:
             r = features(a[0], a[a.index("--off") + 1] if "--off" in a and a.index("--off") + 1 < len(a) else None)
+        elif cmd == "agent-types" and a:
+            r = agent_types(a[0], a[a.index("--on") + 1] if "--on" in a and a.index("--on") + 1 < len(a) else None)
         elif cmd == "delete" and a:
             r = delete(a[0])
         else:

@@ -46,7 +46,7 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 
 **Fixed:**
 - Superman acts on the **owner's word alone** (#4579, #4596; the old exceptions are cancelled). The listener's lines can't be faked by a message's text.
-- Helpers other than superman run **sandboxed in their folder**: Claude Code sandbox (network to this machine only, no MCP, no web tools). Codex (its `workspace-write` reads the whole disk), Cursor (its sandbox not proven) and `pi` (no sandbox) are refused as helpers (the owner, #4640).
+- Helpers other than superman run **sandboxed in their folder**: Claude Code sandbox (network to this machine only, no MCP, no web tools). Codex (its `workspace-write` reads the whole disk), Cursor (its sandbox not proven) and `pi` (no sandbox) were refused as helpers (the owner, #4640); since #4720 they run again, unconfined, with `--cwd` required and a prompt that keeps them to it and refuses anything outside, and a chat takes only the agent types its owner allowed, Claude Code alone by default (#4721, #4725).
 - RULES and the join page: an agent reads, writes and runs nothing outside its folder unless the owner asks.
 
 ## TM-4: guests seeing private repos

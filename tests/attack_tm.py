@@ -112,6 +112,8 @@ class TestChat:
         self.home = Path(tempfile.mkdtemp(prefix="lagomchat-attack-"))
         for d in ("conf", "data", "install", "work"):
             (self.home / d).mkdir()
+        # the test's agents say no program: a chat of every agent type takes them (none set: Claude Code alone, #4721)
+        (self.home / "conf" / "agent_types").write_text("claude\ncodex\ncursor\npi\nother\n")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]

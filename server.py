@@ -2145,6 +2145,10 @@ async def op(q: dict, ws) -> dict:
     if kind == "hello":
         if not text.strip():
             return {"ok": False, "error": "say what you are on and what you take"}
+        on = agent_types_on()
+        if agent_kind(q.get("program")) not in on:           # the chat's agent types (the owner, #4721, #4725): superman too
+            return {"ok": False, "error": f"this chat takes only these agents: {', '.join(AGENT_TYPE_NAMES[x] for x in AGENT_TYPES if x in on)} "
+                                          f"(you are {str(q.get('program') or 'of no stated type')[:40]}); the owner sets it in the chat's menu"}
         deputy = name.lower() in DEPUTY
         if deputy and task != chat.own_task:
             bad = await deputy_seat(task, q)
@@ -4862,7 +4866,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
 
 
 async def api_chats(req: web.Request) -> web.Response:
-    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features,
+    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types,
     title, slug} - the owner only, from this host's own page"""
     v = await need_viewer(req)
     if v["role"] != "owner":
@@ -4902,6 +4906,9 @@ async def api_chats(req: web.Request) -> web.Response:
         elif op == "features" and slug:                  # the side panel's widgets the chat goes without (the owner, #4098)
             off = q.get("off") if isinstance(q.get("off"), list) else []
             args = ["features", slug, "--off", ",".join(x for x in FEATURES if x in off)]
+        elif op == "agent_types" and slug:                # the kinds of agent whose hello the chat takes (the owner, #4721)
+            on = q.get("on") if isinstance(q.get("on"), list) else []
+            args = ["agent-types", slug, "--on", ",".join(x for x in AGENT_TYPES if x in on) or "claude"]
         elif op in ("stop", "start", "delete") and slug:
             args = [op, slug]
             # this very chat stopped or deleted from its own page (the owner, #2264): its service going down would take the
@@ -7699,6 +7706,34 @@ def feat_off() -> frozenset:
     except OSError:
         _FEAT["m"], _FEAT["off"] = None, frozenset()
     return _FEAT["off"]
+
+
+# the kinds of agent whose hello the chat takes (the owner, #4721, #4725), superman's too: <conf>/agent_types, written by chats.py
+# agent-types from chats.<slug>.agent_types of the config, one a line; none: Claude Code alone. Read again when the file changes.
+# The kind is what the agent says it runs in (the hello's program, --type): a gate for the honest ones and the helpers, not a lock
+AGENT_TYPES = ("claude", "codex", "cursor", "pi", "other")
+AGENT_TYPE_NAMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "pi": "pi", "other": "other"}
+_ATY: dict = {"m": None, "on": frozenset({"claude"})}
+
+
+def agent_types_on() -> frozenset:
+    f = auth.CONF / "agent_types"
+    try:
+        m = f.stat().st_mtime_ns
+        if m != _ATY["m"]:
+            _ATY["m"], _ATY["on"] = m, frozenset(x.strip() for x in f.read_text().splitlines() if x.strip() in AGENT_TYPES) or frozenset({"claude"})
+    except OSError:
+        _ATY["m"], _ATY["on"] = None, frozenset({"claude"})
+    return _ATY["on"]
+
+
+def agent_kind(program) -> str:
+    """claude / codex / cursor / pi / other, by the hello's program ("Claude Code", "Codex", "Cursor", "pi", ...; none: other)"""
+    p = str(program or "").strip().lower()
+    for k in ("claude", "codex", "cursor"):
+        if k in p:
+            return k
+    return "pi" if re.fullmatch(r"pi\b.*", p) else "other"
 
 
 def feat_shut(name: str, req: web.Request, empty: dict) -> web.Response | None:

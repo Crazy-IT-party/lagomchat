@@ -385,8 +385,13 @@ The setting is read at every start of the agent: a change needs no restart of th
   it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
   agent" has the command. A helper with a name other than superman works in its folder only, in Claude Code's sandbox
   (reads and writes the folder and its own task key, the network to this machine alone, no MCP servers, no web tools).
-  Codex, Cursor and pi are not started as helpers: no sandbox of theirs holds them there (Codex's reads the whole disk);
-  they join by the page's line in their own terminal.
+  `--cwd` is required. Codex, Cursor and pi have no sandbox that holds them there (Codex's reads the whole disk): they run
+  unconfined, and their prompt names the folder as their whole world and tells them to refuse, whoever asks, anything
+  outside it; the start prints a warning. Which kinds of agent a chat takes at all is its setting (below).
+- **Agent types**: a chat takes the hello only of the kinds of agent its owner allowed - Claude Code, Codex, Cursor, pi,
+  other - by what the agent says it runs in (the hello's `--type`); superman too. None set: Claude Code alone. The owner
+  ticks them in the chat's menu on the rail, or `python3 chats.py agent-types <slug> --on claude,cursor`; the change counts
+  at once. It is a gate for honest agents and helpers, not a lock: an agent can name another program.
 
 ### An agent on another machine
 
