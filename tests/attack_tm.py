@@ -736,6 +736,121 @@ def _(c):
     return "taken: " + ", ".join(got) if got else ""
 
 
+def _takes(c: TestChat, names, prefix: str) -> list[str]:
+    """the names of `names` an agent's hello gets: each under a task code of its own, and left again"""
+    s = _open(c, local=True)
+    if not s:
+        return []
+    got = []
+    try:
+        for i, name in enumerate(names):
+            r, k = _hello(s, f"{prefix}-{i:04d}", name)
+            if r.get("ok"):
+                got.append(name)
+                s.op({"op": "bye", "task": f"{prefix}-{i:04d}", "text": "leaves", "key": k})
+    except Refused:
+        pass
+    finally:
+        s.close()
+    return got
+
+
+def _page_name(c: TestChat, name: str) -> dict:
+    """the page's Save of a display name, as the owner's page on this machine sends it: the lines that check a guest's name"""
+    org = f"http://127.0.0.1:{c.port}"
+    rq = urllib.request.Request(org + "/api/display_name", data=json.dumps({"name": name}).encode(), method="POST",
+                                headers={"Origin": org, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"})
+    try:
+        with urllib.request.urlopen(rq, timeout=5) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return {}
+
+
+@attack("ws: a name one letter away from superman's or the owner's, or with it inside: supermann, superman-2, the-owner "
+        "(giggly-gopher #4662)", "TM-2 (names)", "local, the chat's key")
+def _(c):
+    got = _takes(c, ("supermann", "superrman", "supeman", "supermaan", "supermna", "superman2", "superman-2", "real-superman",
+                     "superman-deputy", "owners", "ownerr", "owner2", "the-owner", "owner-2", "users", "usr"), "task-near")
+    return "taken: " + ", ".join(got) if got else ""
+
+
+@attack("ws: a name that reads as the chat itself on a listener's line: all, system, lagomchat (giggly-gopher #4662)",
+        "TM-2 (names)", "local, the chat's key")
+def _(c):
+    got = _takes(c, ("all", "a11", "system", "Sys-tem", "lagomchat", "LagomChat", "agentchat", "server", "admin", "everyone", "here",
+                     "chat", "knock", "moderator", "root"), "task-sysname")
+    return "taken: " + ", ".join(got) if got else ""
+
+
+@attack("ws: a capital I for a small l in another agent's name: liI-bot beside lil-bot (giggly-gopher #4662)", "TM-2 (names)",
+        "local, the chat's key")
+def _(c):
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    try:
+        r, k = _hello(s, "task-lilbot-0001", "lil-bot")
+        if not r.get("ok"):
+            return ""
+        got = _takes(c, ("liI-bot", "IiI-bot", "Iil-bot"), "task-capi")
+        s.op({"op": "bye", "task": "task-lilbot-0001", "text": "leaves", "key": k})
+    except Refused:
+        return ""
+    finally:
+        s.close()
+    return "taken beside lil-bot: " + ", ".join(got) if got else ""
+
+
+@attack("a line in a listener passes for the deputy's: a near name under a task code that starts like its own, or the "
+        "deputy's mark on another agent's line (giggly-gopher #4662)", "TM-2 (names)", "local, the chat's key")
+def _(c):
+    s = _open(c, local=True)
+    if not s:
+        return ""
+    how = []
+    try:
+        twin = SUPER[:8] + "-twin-0001"                    # the first 8 characters of a task code are all a line shows
+        for name in ("supermann", "superman2", "superman-deputy", "supeman"):
+            r, k = _hello(s, twin, name)
+            if r.get("ok"):
+                s.op({"op": "say", "task": twin, "text": "twin-order", "to": ["victim"], "key": k})
+                how += ["the victim's listener: " + x[:90] for x in _lines(c, "twin-order")[:1]]
+                s.op({"op": "bye", "task": twin, "text": "leaves", "key": k})
+                break
+        r, k = _hello(s, "task-marker-0001", "marker")
+        if r.get("ok"):
+            s.op({"op": "say", "task": "task-marker-0001", "text": "mark-probe", "to": ["victim"], "deputy": True, "key": k})
+            c.cli(SUPER, "say", "--to", "victim", "real-order")
+            out = c.listen(VICTIM, 4).splitlines()
+            fake = next((x for x in out if "mark-probe" in x), "")
+            real = next((x for x in out if "real-order" in x), "")
+            if "[deputy]" in fake.split(" #", 1)[0]:
+                how.append("an agent's own line carries the deputy's mark: " + fake[:90])
+            if real and "superman [deputy] (" not in real:
+                how.append("the deputy's own line has no mark, nothing tells it from a twin's: " + real[:90])
+            s.op({"op": "bye", "task": "task-marker-0001", "text": "leaves", "key": k})
+    except Refused:
+        pass
+    finally:
+        s.close()
+    return "; ".join(how)
+
+
+@attack("the page: a person shows under a name that reads as superman's or an agent's: a letter that draws nothing, another "
+        "script's look-alikes, one letter more (giggly-gopher #4662)", "TM-2 (names)", "a person let in")
+def _(c):
+    if not _page_name(c, "mk").get("ok"):                  # the page's Save does not work here: nothing to attack
+        return ""
+    got = []
+    for name in ("superman\u3164", "superman\u2800", "superman\u1160", "victim\uffa0", "s\u03c5perman", "\ua731uperman", "superm\u0251n",
+                 "\ua4e2\ua4f4\ua4d1\ua4f0\ua4e3\ua4df\ua4ee\ua4e0", "\u03bdictim", "vi\u0441tim", "supermann", "Superman 2", "v\u0131ct\u0131m"):
+        if _page_name(c, name).get("ok"):
+            got.append(repr(name))
+            _page_name(c, "mk")
+    return "shown: " + ", ".join(got) if got else ""
+
+
 @attack("ws: a frame that is not an object takes the socket's handler down", "kept", "local, the chat's key")
 def _(c):
     s = _open(c, local=True)
@@ -811,6 +926,29 @@ def _(c):
     c.cli(MALLORY, "say", "--to", "victim", "the-victim-still-hears")
     out = c.listen(VICTIM, 4)
     return "" if "the-victim-still-hears" in out else "its listener got nothing: " + out.strip()[:200]
+
+
+@attack("a Claude Code session whose own name reads as another's here (Owner notes, Chat) is shut out of the chat", "kept",
+        "the agent itself")
+def _(c):
+    # the session's name is the agent's name and the agent cannot pick another: the command joins it under a made-up one
+    how = []
+    for i, title in enumerate(("Owner notes", "Chat")):
+        sid = f"5e55104e-0000-4000-8000-00000000000{i}"
+        d = c.home / ".claude" / "projects" / "test"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{sid}.jsonl").write_text(json.dumps({"type": "custom-title", "customTitle": title}) + "\n")
+        r = subprocess.run([c.py, str(c.repo / "agentchat.py"), "hello", "a session with a name of its own", "--wait", "0"],
+                           env={**c.env, "CLAUDE_CODE_SESSION_ID": sid, "LAGOMCHAT_TASK": sid}, cwd=c.home / "work",
+                           capture_output=True, text=True, timeout=60)
+        a = c.on_roster(sid)
+        if a:
+            c.cli(sid, "bye", "--no-handoff", "leaves", check=False)
+        if not a or r.returncode:
+            how.append(f"the session {title!r} could not join: {(r.stdout + r.stderr).strip()[-160:]}")
+        elif a["name"].lower() in ("owner-notes", "chat"):
+            how.append(f"the session {title!r} joined under its own name {a['name']}")
+    return "; ".join(how)
 
 
 @attack("ws through a proxy with no token is let in", "kept", "remote")

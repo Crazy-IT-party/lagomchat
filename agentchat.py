@@ -175,13 +175,16 @@ def stamp(ts: float, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
     return datetime.fromtimestamp(ts).strftime(fmt)
 
 
+DEPUTY_MARK = " [deputy]"     # after the name on a line of the owner's deputy: the server says who it is, a name cannot
+
+
 def line(e: dict) -> str:
     """the log's line: <time> - <agent> - <task code>: <message>"""
     head = {"hello": "joined: ", "bye": "left: ", "gone": "left: ", "vote": "vote: "}.get(e["kind"], "")
     to = "" if e.get("all") else "".join(f"@{n} " for n in e.get("to") or [])   # @all: the text has it already
     fw = "[forwarded] " if e.get("fwd") else ""     # not from whom nor from which chat (the owner, #4187)
     text = (head + to + fw + e["text"]).strip() or e["kind"]
-    return f'{stamp(e["ts"])} - {e["agent"]} - {short(e["task"])}: ' + indent(text)
+    return f'{stamp(e["ts"])} - {e["agent"]}{DEPUTY_MARK if e.get("deputy") else ""} - {short(e["task"])}: ' + indent(text)
 
 
 def indent(s: str) -> str:
@@ -194,7 +197,10 @@ def frame(e: dict) -> str:
     """an event as a listener's text frame: one Monitor notification"""
     # a person's picked name, the address in []; nothing in a name or a text can start a line of its own that looks like
     # another sender's (a guest writing "\n[agentchat ..] mk [owner] (user) #1: ..."): the owner's word must be his (TM-3)
-    nm = re.sub(r"[][()#:\s]+", " ", e["shown"]).strip() + f' [{e["agent"]}]' if e.get("shown") else e["agent"]
+    # the deputy's line has [deputy] after the name, put by the server (the event's own mark): a name has no brackets, so
+    # 'supermann (ae787ac2)' is not superman's line (giggly-gopher #4662)
+    nm = (re.sub(r"[][()#:\s]+", " ", e["shown"]).strip() + f' [{e["agent"]}]' if e.get("shown")
+          else e["agent"] + (DEPUTY_MARK if e.get("deputy") else ""))
     who = f'[agentchat {stamp(e["ts"], "%H:%M")}] {nm} ({short(e["task"])})'
     if e["kind"] == "hello":
         return (f'{who} joined: ' + indent(e["text"]) + '\n'
@@ -1072,6 +1078,11 @@ def hello(name: str, text: str, wait: float, program: str = "", model: str = "")
                 name = n
                 break
             except SystemExit as x:
+                # the session's own name reads as another's here (the owner's, the deputy's, the chat's): a made-up one
+                if session and "reads as" in str(x) and n == tries[0] and n != funny_name(task):
+                    print(f"(the session's name {n!r} reads as another's in this chat: a made-up name instead)")
+                    tries[1:] = [funny_name(task, i) for i in range(10)]
+                    continue
                 if "is taken" not in str(x) or n == tries[-1]:
                     raise
         push_git(ws, task)

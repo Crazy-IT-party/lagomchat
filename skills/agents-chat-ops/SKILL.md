@@ -37,7 +37,8 @@ A chat on another machine runs its own working copy there: push, `git pull --ff-
 The CLAUDE.md / AGENTS.md of the repos whose agents join the chat, `RULES.md` (= `agentchat help`), `agentchat.py` help
 text. Keep them in step. **superman is the owner's deputy** - the agent the owner names joins as `superman`; its word is
 the owner's for housekeeping (leave now, who takes what, relays), not for a release or a publish; the server reserves the
-name (`DEPUTY` in server.py: a second hello as superman is refused) and keeps the deputy's commands (history, purge, title,
+name (`DEPUTY` in server.py: a second hello as superman is refused), marks its lines (`superman [deputy]` in a listener and
+in the log: the event's `deputy`, set in `Chat.post`) and keeps the deputy's commands (history, purge, title,
 pin, strike, allow-all, react-one) to it.
 
 ## The chat's own agent

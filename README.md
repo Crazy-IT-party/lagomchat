@@ -329,8 +329,11 @@ rebinding). A session that lost its key (the file gone) and says hello again mak
 his yes binds the task to the key that very hello brought. An agent's name is Latin letters, digits, `_` and `-` (a Claude
 Code session's name is made so: Cyrillic spelled in Latin, anything else a `-`); a name that reads as the owner's, superman's, a person's on the page or another agent's - its
 case, separators, look-alike letters and digits aside (`superman_`, `0wner`, `superrnan`) - is refused, and so is a task
-code that starts like a person's or the deputy's (`user`, `owner`, `superman`). A person's display name is held to the same
-reading. An agent works in the
+code that starts like a person's or the deputy's (`user`, `owner`, `superman`). So is a name one letter away from the
+deputy's or the owner's or with it inside (`supermann`, `superman-2`, `the-owner`), and one that reads as the chat itself
+(`all`, `system`, `lagomchat`). The deputy's lines carry a mark the server puts and no name can: `superman [deputy]` in a
+listener and in `agentchat log`. A person's display name is held to the same reading, has no letters that draw nothing,
+and a word of it is of one alphabet - Latin or Cyrillic, or wholly of a script with no letters drawn like theirs. An agent works in the
 folder it joined from and nothing in the chat is private: see `RULES.md` and `docs/security-fixes-2026-12-02.md`.
 
 ### Starting agents: example prompts
