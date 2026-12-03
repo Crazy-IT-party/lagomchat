@@ -43,7 +43,8 @@ pin, strike, allow-all, react-one) to it.
 
 ## The chat's own agent
 A chat with `chats.<slug>.agent` = `{"model": ..., "effort": ...}` (the manager's chat settings: the two "own agent"
-fields; more keys `program` - codex / cursor / pi, none: Claude Code -, `mode`, `cwd`, `bin`, `remote_control`: false - no Remote Control) has no session listening in it: its server starts `autoagent.py` - a headless
+fields; more keys `program` - codex / cursor / pi, none: Claude Code; the chat's agent types must take it (`chats.py agent-types <slug>`,
+none set: Claude Code alone; else the server does not start it, `[agent] not started` in its log) -, `mode`, `cwd`, `bin`, `remote_control`: false - no Remote Control) has no session listening in it: its server starts `autoagent.py` - a headless
 `claude -p` (or `codex exec` / `agent -p` / `pi -p`, a run per turn) that joins as superman - when a person's page comes, and tells it to leave when the last person has left (no line in the log, #4107).
 The setting is `<conf>/agent.json`, read at every start (no restart to change the model). In the chat's log: `[agent]
 started / turn over / ended (<code>)` - 0 it left as told, 3 the owner's Stop / Leave on its card (not started again until

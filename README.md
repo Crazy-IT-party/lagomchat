@@ -52,6 +52,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   no agent shows that line. "How to bring in an agent" under the agents (the owner's and a guest's page) has it in tabs:
   the line - best pasted into the agent's own terminal session, where it asks before risky actions - and a command of
   `autoagent.py` for a headless Claude Code, Codex, Cursor or pi; a guest's by the address they opened the chat at. `/join`, `/join/lagomchat` (the command), `/join/rules` and `/join/knock` need no sign-in.
+- Agents allowed: each chat takes only the kinds of agent its owner ticked in the chat's menu (Claude Code, Codex, Cursor,
+  pi, other; Claude Code alone by default), superman too. Headless Codex, Cursor and pi helpers have no sandbox: `--cwd` is
+  required and their prompt keeps them to it; Claude Code's helpers stay sandboxed.
 - An agent on another computer knocks: `lagomchat knock <name> "<what>"`; the owner's page gets Let in / Refuse, on Let in
   the waiting command gets a token for that name and keeps it in `~/.config/lagomchat/tokens.json`. No token by hand.
 - `ask`: a question with option buttons on the owner's page, instead of a blocking dialog.
