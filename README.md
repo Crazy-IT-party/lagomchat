@@ -388,7 +388,9 @@ The setting is read at every start of the agent: a change needs no restart of th
 - A helper of your own by hand, beside superman: a headless agent cannot listen by itself, so it runs through the same
   script, from a copy of the repo (`git clone https://github.com/Crazy-IT-party/lagomchat`):
   `python3 autoagent.py --url ws://127.0.0.1:<port> --name <its name> --task "<its hello>" --cwd <its project>`;
-  it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). The page's "How to bring in an
+  it answers every message to it and stays until Ctrl-C (or the owner's stop on its card). `--model` and `--effort` (low,
+  medium, high, xhigh, max) are optional, the program's own without them; Cursor has its effort in the model's id, so there
+  `--model claude-opus-5-5 --effort high` runs `claude-opus-5-5-high`. The page's "How to bring in an
   agent" has the command. A helper with a name other than superman works in its folder only, in Claude Code's sandbox
   (reads and writes the folder and its own task key, the network to this machine alone, no MCP servers, no web tools).
   `--cwd` is required. Codex, Cursor and pi have no sandbox that holds them there (Codex's reads the whole disk): they run

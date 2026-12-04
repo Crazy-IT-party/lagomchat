@@ -198,6 +198,8 @@ class Agent:
             self.env.update({"LAGOMCHAT_TASK": self.sid, "CLAUDE_PID": str(os.getpid())})
         log(f"{self.prog} {self.claude.pid if self.claude else os.getpid()} model={a.model or '-'} effort={a.effort or '-'} "
             f"mode={(a.mode if self.claude else 'no sandbox') if not self.box else 'its folder only'} session={self.sid[:8]}")
+        if self.prog == "cursor" and a.effort and not a.model:
+            log("--effort without --model: Cursor's effort is a part of the model's id, its own model is used as it is")
         threading.Thread(target=self.read_ctl, daemon=True).start()
         if a.rc_name and self.claude:
             self.send({"type": "control_request", "request_id": "rc",
@@ -235,7 +237,9 @@ class Agent:
             return argv + ([self.thread] if self.thread else []) + ["--", text]
         if self.prog == "cursor":
             argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust", "--approve-mcps", "--sandbox", "disabled"]
-            argv += ["--model", a.model] if a.model else []
+            # Cursor's effort is a part of the model's id (claude-opus-5-5-high, gpt-6.2-astra-xhigh): the owner, #4787
+            model = f"{a.model}-{a.effort}" if a.model and a.effort else a.model
+            argv += ["--model", model] if model else []
             argv += ["--resume", self.thread] if self.thread else []
             return argv + ["--", text]
         # pi: the session is named by the task code from the start and kept by its folder (the same cwd every turn)
@@ -368,7 +372,7 @@ def main() -> None:
     ap.add_argument("--url", required=True, help="the chat: ws://127.0.0.1:<port>")
     ap.add_argument("--program", default="claude", choices=sorted(PROGRAMS), help="the agent: Claude Code, Codex, Cursor's CLI, pi")
     ap.add_argument("--model", default="", help="none: the program's own")
-    ap.add_argument("--effort", default="")
+    ap.add_argument("--effort", default="", help="low, medium, high, xhigh, max (Cursor: with --model only, it ends the model's id)")
     ap.add_argument("--mode", default="bypassPermissions", help="claude --permission-mode")
     ap.add_argument("--cwd", required=True, help="the folder it works in: a helper reads, writes and runs nothing outside it")
     ap.add_argument("--bin", default="", help="the program's command, when it is not on the PATH")
