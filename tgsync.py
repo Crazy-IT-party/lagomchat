@@ -21,6 +21,7 @@ The server's side is tgsync_loop in server.py.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import sys
@@ -250,21 +251,26 @@ async def recheck(cl, peer: int, upto: int, root: Path, edited) -> list[dict]:
     return out
 
 
-async def send(cl, peer: int, text: str, files: list[str], reply: int = 0) -> list[int]:
+async def send(cl, peer: int, text: str, files: list[str], reply: int = 0, spoiler: bool = False) -> list[int]:
     """a message of the chat into `peer` (the chat -> Telegram, the owner #4756): the text as it is (no marks read in it), the
-    pictures and videos it names as files under it. Returns the Telegram ids of its parts"""
+    pictures and videos it names as files under it; a spoiler of the chat (#4798) is one there too, its text and its files.
+    Returns the Telegram ids of its parts"""
+    from telethon.tl.types import MessageEntitySpoiler
     ent, ids = await _ent(cl, peer), []
     reply = reply or None
+    sp = lambda t: [MessageEntitySpoiler(0, len(t.encode("utf-16-le")) // 2)] if spoiler and t else None
     if files:
         cap = text if len(text) <= CAPTION else ""
         if not cap and text:
-            ids.append((await cl.send_message(ent, text[:TEXT_MAX], reply_to=reply, parse_mode=None, link_preview=False)).id)
-        r = await cl.send_file(ent, files if len(files) > 1 else files[0], caption=cap or None, reply_to=reply, parse_mode=None)
+            ids.append((await cl.send_message(ent, text[:TEXT_MAX], reply_to=reply, parse_mode=None, link_preview=False,
+                                              formatting_entities=sp(text[:TEXT_MAX]))).id)
+        r = await cl.send_file(ent, files if len(files) > 1 else files[0], caption=cap or None, reply_to=reply, parse_mode=None,
+                               formatting_entities=sp(cap), **({"spoiler": True} if spoiler and "spoiler" in inspect.signature(cl.send_file).parameters else {}))
         ids += [x.id for x in (r if isinstance(r, list) else [r])]
     else:
         for i in range(0, len(text), TEXT_MAX):
             ids.append((await cl.send_message(ent, text[i:i + TEXT_MAX], reply_to=reply if not i else None, parse_mode=None,
-                                              link_preview=False)).id)
+                                              link_preview=False, formatting_entities=sp(text[i:i + TEXT_MAX]))).id)
     return ids
 
 

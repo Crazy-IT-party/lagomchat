@@ -222,7 +222,8 @@ def frame(e: dict) -> str:
     cf = (f'\n[the pick on your confirm question #{c.get("id")}: {"YES" if c.get("ok") is True else "NO"}; before you act: agentchat confirmed {c.get("id")}]'
           if isinstance(c, dict) else "")
     pad = "\n[a scratchpad: the people draw on it on the page]" if e.get("pad") else ""
-    return indent(f'{who}{to}: {quote}{e["text"]}') + f'{doc}{cf}{pad}'
+    sp = "[spoiler] " if e.get("spoiler") else ""          # the page hides it until a click (the owner, #4798)
+    return indent(f'{who}{to}: {quote}{sp}{e["text"]}') + f'{doc}{cf}{pad}'
 
 
 def _stat(pid: int) -> list[str] | None:

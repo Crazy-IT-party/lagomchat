@@ -263,6 +263,13 @@ class Chat:
         except (OSError, ValueError):
             self.reminders = []
         self.reminders_n = 0
+        # messages sent later, or at a time (the Send button held, the owner #4798): kept through restarts, posted when due
+        self.sched_file = DATA / "scheduled.json"
+        try:
+            self.sched: list[dict] = json.loads(self.sched_file.read_text())
+        except (OSError, ValueError):
+            self.sched = []
+        self.gone_due: dict[int, float] = {}        # a message sent "to delete in ...": its id -> when it goes (the owner, #4798)
         self.cal_file = DATA / "calendar.json"                 # the chat's calendar (the owner, #2704): events, who is in, who is told when
         try:
             self.cal: list[dict] = json.loads(self.cal_file.read_text())
@@ -569,6 +576,8 @@ class Chat:
         if e.get("fwd"):
             e["fwd"] = True        # forwarded before #4187 carried from whom and from which chat: not shown, not sent to pages
         self.events.append(e)
+        if e.get("gone_at"):
+            self.gone_due[e["id"]] = e["gone_at"]
         t = e["task"]
         # the chat's own agent comes and goes with the people: its joined / left lines are noise on the page (the owner, #4076).
         # Marked here, so that the lines in the log from before the mark are known too: by its hello's words
@@ -648,7 +657,7 @@ class Chat:
         for p in self.pins:
             e = byid.get(p["id"])
             if e and e["id"] not in self.deleted:
-                out.append({**p, "agent": e["agent"], "ts_msg": e["ts"], "text": " ".join((e["text"] or "").split())[:1500],
+                out.append({**p, "agent": e["agent"], "ts_msg": e["ts"], "text": "[spoiler]" if e.get("spoiler") else " ".join((e["text"] or "").split())[:1500],
                             **({k: e[k] for k in ("kind", "sv", "cal") if e.get(k)} if e["kind"] != "msg" else {})})   # (the page draws one line: long enough for the links of its videos, #2041)
         return out
 
@@ -924,7 +933,7 @@ class Chat:
             return None
         if not e or e["kind"] != "msg" or e["id"] < min_id:
             return None
-        return {"id": e["id"], "agent": e["agent"], "text": " ".join(e["text"].split())[:140]}
+        return {"id": e["id"], "agent": e["agent"], "text": "[spoiler]" if e.get("spoiler") else " ".join(e["text"].split())[:140]}
 
     @staticmethod
     def rater_of(me: dict) -> dict:
@@ -1463,6 +1472,44 @@ class Chat:
         if e["kind"] == "msg":
             await self.talks_forget({mid})
         print(f"[del] #{mid} ({e['kind']} of {e.get('agent')})", flush=True)
+
+    def sched_save(self) -> None:
+        self.sched_file.write_text(json.dumps(self.sched, ensure_ascii=False))
+
+    def sched_view(self, task: str) -> list[dict]:
+        """the messages a person has waiting to go, for their pages: when, the start of the text, and how they go"""
+        return [{"id": x["id"], "at": x["at"], "text": " ".join(x["text"].split())[:200], "spoiler": bool(x.get("spoiler")), "ttl": x.get("ttl") or 0}
+                for x in sorted(self.sched, key=lambda x: x["at"]) if x["task"] == task]
+
+    async def sched_tell(self, task: str) -> None:
+        for ws in list(self.watchers):
+            v = self.viewers.get(ws)
+            if v and v.get("task") == task:
+                await send(ws, json.dumps({"type": "sched", "items": self.sched_view(task)}, ensure_ascii=False))
+
+    async def sched_loop(self) -> None:
+        """every 2 s: a message due goes into the log as its author's (missed during a restart: at once), and a message sent
+        to delete itself is taken out when its time comes (the owner, #4798)"""
+        while True:
+            try:
+                now = time.time()
+                for x in sorted([x for x in self.sched if x["at"] <= now], key=lambda x: x["at"]):
+                    self.sched.remove(x)
+                    self.sched_save()
+                    names = {a["name"] for a in self.agents.values()}
+                    to = [n for n in x.get("to") or [] if n in names]
+                    await self.post("msg", {"name": x["name"], "task": x["task"]}, x["text"], to, reply=x.get("reply"),
+                                    all=x.get("all"), spoiler=1 if x.get("spoiler") else None,
+                                    gone_at=round(time.time() + x["ttl"], 1) if x.get("ttl") else None)
+                    print(f"[sched] {x['id']} of {x['name']} sent", flush=True)
+                    await self.sched_tell(x["task"])
+                for mid in [m for m, t in self.gone_due.items() if t <= now]:
+                    self.gone_due.pop(mid, None)
+                    if mid not in self.deleted:
+                        await self.delete(mid)
+            except Exception as x:                                # a bad item must not stop the others
+                print(f"[sched] {x!r}", flush=True)
+            await asyncio.sleep(2)
 
     def purge_plan(self, since: float, till: float, from_id: int, till_id: int) -> tuple[list[dict], int]:
         """(the events to take out, how many in the span stay): every line in the span, but for what a restart needs to rebuild
@@ -5032,7 +5079,7 @@ async def push_out(chat, e: dict) -> None:
     if not todo:
         return
     who = e.get("agent") or ""
-    body = re.sub(r"\s+", " ", e.get("text") or "").strip()
+    body = "[spoiler]" if e.get("spoiler") else re.sub(r"\s+", " ", e.get("text") or "").strip()
     gone = []
 
     def one(s: dict) -> None:
@@ -5949,6 +5996,8 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                                   "votes": {str(i): m[str(chat.rater_of(me)["id"])][1] for i, m in chat.votes.items() if chat.sees(i, start) and str(chat.rater_of(me)["id"]) in m}, "scores": chat.scores(),
                                   "first": chat.first_for(start)}, ensure_ascii=False))
     chat.watchers.add(ws)
+    if chat.sched_view(me["task"]):
+        await send(ws, json.dumps({"type": "sched", "items": chat.sched_view(me["task"])}, ensure_ascii=False))
     if not me["aux"]:
         await chat.person_came(me)
     me["ip"], me["city"] = where_from(req)
@@ -6201,6 +6250,16 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                     if bad:
                         await send(ws, json.dumps({"type": "error", "error": bad}))
                 continue
+            if q.get("sched_del") is not None or q.get("sched_now") is not None:   # a waiting message taken back, or sent now (#4798)
+                x = next((x for x in chat.sched if x["id"] == str(q.get("sched_del") or q.get("sched_now")) and x["task"] == me["task"]), None)
+                if x:
+                    if q.get("sched_now") is not None:
+                        x["at"] = 0                              # the loop sends it within 2 s, as it sends any that is due
+                    else:
+                        chat.sched.remove(x)
+                    chat.sched_save()
+                    await chat.sched_tell(me["task"])
+                continue
             if q.get("edit") is not None:                        # a person changes their own message (#2930)
                 try:
                     bad = await chat.edit(int(q["edit"]), str(q.get("text") or ""), me) if _ws_rate(me, "edit", 2) else ""
@@ -6271,8 +6330,30 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
             tl = tq.get("l") if tq and tq.get("l") in CC_LANGS else ""
             if me["role"] == "owner" and ".html" in text.lower():
                 text = await asyncio.to_thread(owner_html, text)
+            # the Send button held (the owner, #4798): as a spoiler, sent later or at a time, deleted a while after it is sent.
+            # Later and deleted need a sign-in, as reminders do; a message with a document, a shell line or words of a voice goes now
+            spoiler = 1 if q.get("spoiler") else None
+            try:
+                at, ttl = float(q.get("at") or 0), int(q.get("ttl") or 0)
+            except (TypeError, ValueError, OverflowError):
+                at, ttl = 0, 0
+            if (at or ttl) and me["role"] not in ("owner", "verified"):
+                await send(ws, json.dumps({"type": "error", "error": "sending later needs a sign-in"}))
+                continue
+            ttl = ttl if 0 < ttl <= 366 * 86400 else 0
+            if at > time.time() + 2 and not (doc_of(q) or shm or tq is not None):
+                if at - time.time() > 366 * 86400 or len([x for x in chat.sched if x["task"] == me["task"]]) >= 100:
+                    await send(ws, json.dumps({"type": "error", "error": "a year ahead and 100 waiting messages at most"}))
+                    continue
+                chat.sched.append({"id": uuid.uuid4().hex[:10], "at": round(at, 1), "name": me["name"], "task": me["task"], "text": text,
+                                   "to": to, "reply": rep, "all": every or None, "spoiler": spoiler, "ttl": ttl or None, "made": round(time.time(), 1)})
+                chat.sched_save()
+                print(f"[sched] {me.get('name')}: a message for {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}", flush=True)
+                await chat.sched_tell(me["task"])
+                continue
             e = await chat.post("msg", {"name": me["name"], "task": me["task"]}, text, to, reply=rep, doc=doc_of(q), all=every or None,
-                                sh=shm.group(1).strip() if shm else None, cc={"l": tl} if cc and tq is not None else None)
+                                sh=shm.group(1).strip() if shm else None, cc={"l": tl} if cc and tq is not None else None,
+                                spoiler=spoiler, gone_at=round(time.time() + ttl, 1) if ttl else None)
             if tq is not None:
                 asyncio.create_task(chat.cc_tr(e, tl, str(tq.get("to") or "")))
     finally:
@@ -8871,7 +8952,7 @@ async def _tgs_out(cl, peer: int, who: str) -> int:
             if not text and not files:
                 continue
             try:
-                ids = await tgsync.send(cl, peer, text, files, tg_of.get((e.get("reply") or {}).get("id"), 0))
+                ids = await tgsync.send(cl, peer, text, files, tg_of.get((e.get("reply") or {}).get("id"), 0), bool(e.get("spoiler")))
             except (OSError, asyncio.TimeoutError):
                 raise                                         # the network: the same message again at the next go
             except Exception as x:
@@ -9502,6 +9583,7 @@ async def on_start(app):
     app["mongo"] = asyncio.create_task(mongo_loop())
     app["version"] = asyncio.create_task(version_loop())
     app["remind"] = asyncio.create_task(remind_loop())
+    app["sched"] = asyncio.create_task(chat.sched_loop())
     app["cal"] = asyncio.create_task(cal_loop())
     app["parcels"] = asyncio.create_task(parcels_loop())
     app["owner"] = asyncio.create_task(owner_loop())

@@ -62,6 +62,10 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   next one is held and the owner gets a Continue button; any person's message starts the count again.
 - `--doc`: a long text (e.g. a SKILL.md to confirm) folded under a message; a person can edit it on the page and send it back. A `.md` document is shown as GitHub shows a Markdown file (headings, lists, task lists, tables, code, quotes; HTML in it stays text).
 - Handoff notes for the next session of the same name; reminders for the owner; agents on other machines by token.
+- The Send button held (or right-clicked), as in Telegram: send as a spoiler (moving dots of one size, nothing of the message
+  shows through; a click asks in its middle, a second one opens it), send and delete in a while, send in a while, send at a
+  time. Waiting messages are kept by the server through restarts, shown over the box (Send now, Delete); later and deleted
+  need a sign-in. Agents read a spoiler marked `[spoiler]`; to Telegram it goes as a spoiler too.
 - Dropped automatically when the process ends or after 3 hours silent without a listener.
 - The chat's own agent: no session has to sit listening in an empty chat. With a model set for a chat (its settings in the
   manager, or `chats.<slug>.agent` in the config), the server starts a headless Claude Code (or Codex, Cursor, pi) as superman when a person comes
