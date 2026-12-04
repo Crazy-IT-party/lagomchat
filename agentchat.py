@@ -1003,6 +1003,12 @@ def push_git(ws, task: str) -> None:
             pass
 
 
+def hello_error_file(task: str) -> Path:
+    """why the last hello of this task was refused, the server's own words: autoagent.py prints it when its model's hello
+    failed, so that the one who started it reads the reason, not a bare "the hello failed" (the owner, #4790)"""
+    return CACHE / ("hello-error-" + re.sub(r"[^A-Za-z0-9_.-]", "_", task))
+
+
 def title_file(task: str) -> Path:
     """the session's name the chat was last given for this task (hello, or a rename the listener followed): a listener that
     starts anew follows a change of the name from there on, not the name as it is - a name set on the server by other means
@@ -1086,6 +1092,11 @@ def hello(name: str, text: str, wait: float, program: str = "", model: str = "")
                     tries[1:] = [funny_name(task, i) for i in range(10)]
                     continue
                 if "is taken" not in str(x) or n == tries[-1]:
+                    try:
+                        CACHE.mkdir(parents=True, exist_ok=True)
+                        hello_error_file(task).write_text(str(x))
+                    except OSError:
+                        pass
                     raise
         push_git(ws, task)
         if session:

@@ -306,6 +306,17 @@ class Agent:
             return self.env                        # LAGOMCHAT_TASK and this process, as the model's own commands have them
         return {**self.env, "CLAUDE_CODE_SESSION_ID": self.sid, "CLAUDE_PID": str(self.claude.pid)}
 
+    def hello_error(self) -> str:
+        """the server's reason for the refused hello, as the chat's command kept it (the owner, #4790): a type the chat does
+        not take, a name that is taken"""
+        f = (self.cache or Path.home() / ".cache/agentchat") / ("hello-error-" + re.sub(r"[^A-Za-z0-9_.-]", "_", self.sid))
+        try:
+            why = f.read_text().strip()
+            f.unlink()
+        except OSError:
+            return ""
+        return f" - {why.removeprefix('agentchat: ')}" if why else ""
+
     def listen(self) -> None:
         p = self.listener = subprocess.Popen([*self.cli, "listen"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, env=self.chat_env())
 
@@ -339,7 +350,7 @@ class Agent:
                     self.listen()
             elif k == "listener" and v in (2, 3):
                 # 3: the owner's stop / leave on its card. 2: not on the roster - the hello failed (another superman is here)
-                code, why = (3, "stopped by the owner") if v == 3 else (1, "not on the roster: the hello failed")
+                code, why = (3, "stopped by the owner") if v == 3 else (1, "not on the roster: the hello failed" + self.hello_error())
                 break
             elif k == "listener":                  # ended by something else: another one
                 self.listen()
