@@ -185,7 +185,8 @@ def line(e: dict) -> str:
     head = {"hello": "joined: ", "bye": "left: ", "gone": "left: ", "vote": "vote: "}.get(e["kind"], "")
     to = "" if e.get("all") else "".join(f"@{n} " for n in e.get("to") or [])   # @all: the text has it already
     fw = "[forwarded] " if e.get("fwd") else ""     # not from whom nor from which chat (the owner, #4187)
-    text = (head + to + fw + e["text"]).strip() or e["kind"]
+    sp = "[spoiler] " if e.get("spoiler") else ""   # as the listener marks it (the owner, #4798)
+    text = (head + to + fw + sp + e["text"]).strip() or e["kind"]
     return f'{stamp(e["ts"])} - {e["agent"]}{DEPUTY_MARK if e.get("deputy") else ""} - {short(e["task"])}: ' + indent(text)
 
 
@@ -1100,6 +1101,10 @@ def hello(name: str, text: str, wait: float, program: str = "", model: str = "")
                         pass
                     raise
         push_git(ws, task)
+        try:
+            hello_error_file(task).unlink(missing_ok=True)   # an old refusal's reason is not this hello's
+        except OSError:
+            pass
         if session:
             try:
                 title_file(task).write_text(title)

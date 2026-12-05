@@ -98,13 +98,16 @@ def _out(f: dict, main: dict | None) -> dict:
           "from": _ap(f.get("origin")), "to": _ap(f.get("destination")), "dep": dep, "off": off, "on": on, "arr": arr,
           "plane": (m.get("aircraft") or {}).get("friendlyType") or f.get("aircraftTypeFriendly") or f.get("aircraftType") or "",
           "phase": ph, "late": max(0, late), "done": ph in ("arrived", "cancelled", "diverted"), "day": _day(f),
-          "link": "https://www.flightaware.com" + ((f.get("links") or {}).get("permanent") or f.get("permaLink") or "")}
+          "link": _link((f.get("links") or {}).get("permanent") or f.get("permaLink") or "")}
     if ph == "air" and dist.get("elapsed") is not None and dist.get("remaining") is not None and dist["elapsed"] + dist["remaining"] > 0:
         st["pct"] = round(100 * dist["elapsed"] / (dist["elapsed"] + dist["remaining"]))
-    if st["link"] == "https://www.flightaware.com":
-        st["link"] = ""
     st["status"] = status(st)
     return st
+
+
+def _link(path: str) -> str:
+    """the flight's page on FlightAware from the path its JSON gives; a path that is not one of the site (//host, @host) is none"""
+    return "https://www.flightaware.com" + path if re.fullmatch(r"/[A-Za-z0-9/_.%-]+", path or "") and not path.startswith("//") else ""
 
 
 def pick(d: dict, day: str) -> dict:

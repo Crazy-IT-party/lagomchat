@@ -261,9 +261,9 @@ async def send(cl, peer: int, text: str, files: list[str], reply: int = 0, spoil
     sp = lambda t: [MessageEntitySpoiler(0, len(t.encode("utf-16-le")) // 2)] if spoiler and t else None
     if files:
         cap = text if len(text) <= CAPTION else ""
-        if not cap and text:
-            ids.append((await cl.send_message(ent, text[:TEXT_MAX], reply_to=reply, parse_mode=None, link_preview=False,
-                                              formatting_entities=sp(text[:TEXT_MAX]))).id)
+        for i in range(0, len(text) if not cap else 0, TEXT_MAX):   # too long for a caption: the text first, in parts, all of it
+            ids.append((await cl.send_message(ent, text[i:i + TEXT_MAX], reply_to=reply if not i else None, parse_mode=None,
+                                              link_preview=False, formatting_entities=sp(text[i:i + TEXT_MAX]))).id)
         r = await cl.send_file(ent, files if len(files) > 1 else files[0], caption=cap or None, reply_to=reply, parse_mode=None,
                                formatting_entities=sp(cap), **({"spoiler": True} if spoiler and "spoiler" in inspect.signature(cl.send_file).parameters else {}))
         ids += [x.id for x in (r if isinstance(r, list) else [r])]

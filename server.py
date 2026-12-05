@@ -657,7 +657,7 @@ class Chat:
         for p in self.pins:
             e = byid.get(p["id"])
             if e and e["id"] not in self.deleted:
-                out.append({**p, "agent": e["agent"], "ts_msg": e["ts"], "text": "[spoiler]" if e.get("spoiler") else " ".join((e["text"] or "").split())[:1500],
+                out.append({**p, "agent": e["agent"], "ts_msg": e["ts"], "text": "[spoiler]" if e.get("spoiler") else " ".join((e["text"] or "").split())[:1500], **({"spoiler": 1} if e.get("spoiler") else {}),
                             **({k: e[k] for k in ("kind", "sv", "cal") if e.get(k)} if e["kind"] != "msg" else {})})   # (the page draws one line: long enough for the links of its videos, #2041)
         return out
 
@@ -933,7 +933,8 @@ class Chat:
             return None
         if not e or e["kind"] != "msg" or e["id"] < min_id:
             return None
-        return {"id": e["id"], "agent": e["agent"], "text": "[spoiler]" if e.get("spoiler") else " ".join(e["text"].split())[:140]}
+        return {"id": e["id"], "agent": e["agent"], "text": "[spoiler]" if e.get("spoiler") else " ".join(e["text"].split())[:140],
+                **({"spoiler": 1} if e.get("spoiler") else {})}   # the page says it in its reader's language
 
     @staticmethod
     def rater_of(me: dict) -> dict:
@@ -1474,7 +1475,7 @@ class Chat:
         print(f"[del] #{mid} ({e['kind']} of {e.get('agent')})", flush=True)
 
     def sched_save(self) -> None:
-        self.sched_file.write_text(json.dumps(self.sched, ensure_ascii=False))
+        write_private(self.sched_file, json.dumps(self.sched, ensure_ascii=False))   # texts not sent yet; whole, never half a file
 
     def sched_view(self, task: str) -> list[dict]:
         """the messages a person has waiting to go, for their pages: when, the start of the text, and how they go"""
@@ -1496,6 +1497,9 @@ class Chat:
                 for x in sorted([x for x in self.sched if x["at"] <= now], key=lambda x: x["at"]):
                     self.sched.remove(x)
                     self.sched_save()
+                    if x["task"].startswith("user:") and len(self.strikes.get(x["task"][5:], [])) >= STRIKES_BAN:
+                        print(f"[sched] {x['id']} of {x['name']} dropped: banned since", flush=True)
+                        continue
                     names = {a["name"] for a in self.agents.values()}
                     to = [n for n in x.get("to") or [] if n in names]
                     await self.post("msg", {"name": x["name"], "task": x["task"]}, x["text"], to, reply=x.get("reply"),
@@ -6340,7 +6344,9 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
             if (at or ttl) and me["role"] not in ("owner", "verified"):
                 await send(ws, json.dumps({"type": "error", "error": "sending later needs a sign-in"}))
                 continue
-            ttl = ttl if 0 < ttl <= 366 * 86400 else 0
+            if ttl and not 0 < ttl <= 366 * 86400:       # refused, not sent without its delete
+                await send(ws, json.dumps({"type": "error", "error": "a year ahead and 100 waiting messages at most"}))
+                continue
             if at > time.time() + 2 and not (doc_of(q) or shm or tq is not None):
                 if at - time.time() > 366 * 86400 or len([x for x in chat.sched if x["task"] == me["task"]]) >= 100:
                     await send(ws, json.dumps({"type": "error", "error": "a year ahead and 100 waiting messages at most"}))
@@ -8041,7 +8047,7 @@ async def api_parcels(req: web.Request) -> web.Response:
 async def pk_from_msg(e: dict) -> None:
     """the parcels a message names by their carriers' tracking links go into the widget, as the poster's: the page shows each one's
     card under the message (the owner, #21962)"""
-    if "parcels" in feat_off():
+    if "parcels" in feat_off() or e.get("spoiler"):      # a spoiler's link: no card that shows it to all (#4798)
         return
     new = False
     for carrier, num in parcels_mod.links(e["text"])[:5]:
@@ -8056,6 +8062,16 @@ async def pk_from_msg(e: dict) -> None:
         _pk_save()
         _PK_KICK.set()
         await chat.watch_all({"type": "parcels"})
+
+
+async def _looked_up(what: str, coro) -> dict:
+    """a tracker's answer, or {err}: a page it could not read is that one's error, not the end of the loop for all the others
+    (the busy mark stays, nothing is checked again, the same one first every minute)"""
+    try:
+        return await coro
+    except Exception as x:
+        print(f"[{what}] {x!r}", flush=True)
+        return {"err": f"{type(x).__name__}: {x}"[:200]}
 
 
 async def parcels_loop() -> None:
@@ -8075,7 +8091,7 @@ async def parcels_loop() -> None:
                 p = due[0]
                 p["busy"] = True
                 await chat.watch_all({"type": "parcels"})
-                r = await parcels_mod.track(p["carrier"], p["num"])
+                r = await _looked_up("parcels", parcels_mod.track(p["carrier"], p["num"]))
                 p.pop("busy", None)
                 if p in chat.parcels:
                     p["checked"] = round(time.time())
@@ -8140,6 +8156,30 @@ def _fl_new(num: str, day: str, label: str, task: str, name: str, made: float) -
             "checked": 0, "st": None, "err": "", "fa": "", "key": f"{num}:{day}"}
 
 
+def _fl_day(day: str) -> float:
+    """the day's noon, UTC, as a time; 0 for no day or one that is not a date (2026-99-99)"""
+    try:
+        return time.mktime(time.strptime(day + " 12", "%Y-%m-%d %H")) if flights_mod.DAY.fullmatch(day or "") else 0
+    except (ValueError, OverflowError):
+        return 0
+
+
+def _fl_day_ok(day: str, now: float) -> bool:
+    """a real date, from ten days back (the page's schedule) to a year ahead: no flight that waits for ever"""
+    t = _fl_day(day)
+    return bool(t) and now - 10 * 86400 < t < now + 366 * 86400
+
+
+def _fl_gone(f: dict, now: float) -> bool:
+    """a flight that is over: in three days after it is in or cancelled; one never found, or whose day passed without its end
+    being seen, three days after that day (else it would be looked up for ever)"""
+    st = f.get("st") or {}
+    if st.get("done"):
+        return now - f.get("checked", 0) > FL_KEEP
+    t = _fl_day(f.get("day") or "")
+    return now - (t or f["made"]) > FL_KEEP + 86400 if t or not st else False
+
+
 def _fl_has(num: str, day: str) -> bool:
     """the flight is in the list: by its day, or as it was asked for (a number without a day gets the day of the flight found). By
     either of its numbers: the airline's IATA code or the ICAO one FlightAware uses (BA117 is BAW117)"""
@@ -8169,7 +8209,7 @@ async def api_flights(req: web.Request) -> web.Response:
         num, day = flights_mod.clean(q.get("num")), str(q.get("day") or "")
         if not num:
             return web.json_response({"ok": False, "error": "Not a flight number"})
-        if day and not flights_mod.DAY.fullmatch(day):
+        if day and not _fl_day_ok(day, now):
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
         if _fl_has(num, day):
             return web.json_response({"ok": False, "error": "This flight is in the list already"})
@@ -8185,6 +8225,8 @@ async def api_flights(req: web.Request) -> web.Response:
         if now - fl.get("asked", 0) < FL_AGAIN:
             return web.json_response({"ok": True, "flights": _fl_out(v)})
         fl["asked"] = round(now)
+        if not (fl.get("st") or {}).get("done"):              # first in the queue, as a parcel's refresh (one that is over: as it is)
+            fl["checked"] = 0
     else:
         return web.json_response({"ok": False, "error": "bad_request"}, status=400)
     _fl_save()
@@ -8197,7 +8239,7 @@ async def api_flights(req: web.Request) -> web.Response:
 async def fl_from_msg(e: dict) -> None:
     """the flights a message names by their FlightAware / Flightradar24 links go into the widget, as the poster's: the page shows each
     one's card under the message"""
-    if "flights" in feat_off():
+    if "flights" in feat_off() or e.get("spoiler"):      # a spoiler's link: no card that shows it to all (#4798)
         return
     new = False
     for num, day in flights_mod.links(e["text"])[:5]:
@@ -8232,17 +8274,17 @@ async def flights_loop() -> None:
         try:
             now = time.time()
             on = "flights" not in feat_off()            # off in this chat: nothing is looked up till it is on again
-            for f in [f for f in chat.flights if on and (f.get("st") or {}).get("done") and now - f.get("checked", 0) > FL_KEEP]:
+            for f in [f for f in chat.flights if on and _fl_gone(f, now)]:
                 chat.flights.remove(f)
                 _fl_save()
                 await chat.watch_all({"type": "flights"})
-            due = sorted((f for f in chat.flights if on and (f.get("asked", 0) >= f.get("checked", 0) or now - f.get("checked", 0) > _fl_every(f, now))),
+            due = sorted((f for f in chat.flights if on and now - f.get("checked", 0) > _fl_every(f, now)),
                          key=lambda f: f.get("checked", 0))
             if due:
                 f = due[0]
                 f["busy"] = True
                 await chat.watch_all({"type": "flights"})
-                r = await flights_mod.track(f["num"], f["day"], f.get("fa") or "")
+                r = await _looked_up("flights", flights_mod.track(f["num"], f["day"], f.get("fa") or ""))
                 f.pop("busy", None)
                 if f in chat.flights:
                     f["checked"], f["later"] = round(time.time()), bool(r.get("later"))
@@ -8261,6 +8303,7 @@ async def flights_loop() -> None:
                     print(f"[flights] {f['num']} {f['day']}: {r.get('status') or r.get('err')}", flush=True)
                     _fl_save()
                 await chat.watch_all({"type": "flights"})
+                await asyncio.sleep(2)                          # many due at once (after a restart): not back to back at FlightAware
                 continue
         except Exception as x:
             print(f"[flights] {x!r}", flush=True)
@@ -8993,7 +9036,11 @@ def _tgs_files(text: str) -> tuple[str, list[str]]:
     for m in EXPORT_MEDIA_RE.finditer(text):
         p = Path(m.group(0))
         with contextlib.suppress(OSError, ValueError):
-            if UPLOADS.resolve() in p.resolve().parents and p.is_file() and str(p) not in files:
+            r = p.resolve()
+            # an import's files have names one can guess and the uploads folder is every chat's: a typed path into them is not
+            # sent, as /img does not show it (imported messages themselves never go out)
+            if (UPLOADS.resolve() in r.parents and not any(x in r.parents for x in IMPORT_ROOTS) and p.is_file()
+                    and str(p) not in files):
                 files.append(str(p))
     for x in files:
         text = text.replace(x, "")
@@ -9015,9 +9062,12 @@ async def _tgs_out(cl, peer: int, who: str) -> int:
         for k, v in known.items():
             if k.isdigit() and (v not in tg_of or int(k) < tg_of[v]):
                 tg_of[v] = int(k)
-        out, n = int(st["out"]), 0
-        for e in [x for x in chat.events if x["id"] > out]:
-            if e["kind"] != "msg" or e["id"] in mine or e["id"] in chat.deleted or e.get("cc") or e.get("tg") is not None:
+        out, n, upto = int(st["out"]), 0, chat.next_id - 1   # upto: what is posted while this sends waits for the next go
+        for e in [x for x in chat.events if out < x["id"] <= upto]:
+            # not out: an imported one (Telegram's, iMessage's), a voice's live captions, one that deletes itself here (it would
+            # stay there)
+            if (e["kind"] != "msg" or e["id"] in mine or e["id"] in chat.deleted or e.get("cc") or "tg" in e or "im" in e
+                    or e.get("gone_at")):
                 continue
             if who != "all" and e["task"] != USER["task"]:
                 continue
@@ -9040,7 +9090,7 @@ async def _tgs_out(cl, peer: int, who: str) -> int:
             st["out"] = max(int(st["out"]), e["id"])
             TGS_STATE.write_text(json.dumps(st))
             n += 1
-        st["out"] = max(int(st["out"]), chat.next_id - 1)
+        st["out"] = max(int(st["out"]), upto)
         TGS_STATE.write_text(json.dumps(st))
         if n:
             print(f"[tgsync] {n} messages of the chat sent to Telegram", flush=True)
@@ -9050,10 +9100,13 @@ async def _tgs_out(cl, peer: int, who: str) -> int:
 async def tgsync_loop() -> None:
     """the chat's tg_sync.json and the install's Telegram login looked at every minute, and at once when the chat has a message
     to send; a look at Telegram every `every` s"""
-    said, cl, key = "", None, None
+    said, cl, key, flood = "", None, None, 0.0
     while True:
         why = ""
+        TGS_WAKE.clear()                                  # before the work: a message posted during it wakes the next go
         try:
+            if time.time() < flood:                       # Telegram asked to wait: no call before then, a new message or not
+                raise TimeoutError(f"Telegram asks to wait till {time.strftime('%H:%M:%S', time.localtime(flood))}")
             c, cr = tgsync.conf(auth.CONF), tgsync.creds()
             why = "" if c and cr else "off" if not c else "no Telegram login: .lagomchat/venv/bin/python tgsync.py login"
             if not why:
@@ -9073,15 +9126,17 @@ async def tgsync_loop() -> None:
             why = "no telethon in the chat's python: pip install telethon"
         except Exception as x:
             why = f"{type(x).__name__}: {str(x)[:200]}"
-            with contextlib.suppress(Exception):
-                await cl.disconnect()
+            if "FloodWait" in type(x).__name__ and isinstance(getattr(x, "seconds", None), int):
+                flood = time.time() + x.seconds + 1
+            elif not isinstance(x, TimeoutError):
+                with contextlib.suppress(Exception):
+                    await cl.disconnect()
         if why != said:
             if why != "off" or said:
                 print(f"[tgsync] {why or 'on'}", flush=True)
             said = why
-        TGS_WAKE.clear()
         with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(TGS_WAKE.wait(), 60)
+            await asyncio.wait_for(TGS_WAKE.wait(), 60 if time.time() >= flood else max(1.0, min(600.0, flood - time.time())))
 
 
 # ---------------------------------------------------------------- export (the owner, 2026-11-07, #261)

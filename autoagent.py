@@ -238,7 +238,7 @@ class Agent:
         if self.prog == "cursor":
             argv = [x, "-p", "--output-format", "stream-json", "--force", "--trust", "--approve-mcps", "--sandbox", "disabled"]
             # Cursor's effort is a part of the model's id (claude-opus-5-5-high, gpt-6.2-astra-xhigh): the owner, #4787
-            model = f"{a.model}-{a.effort}" if a.model and a.effort else a.model
+            model = f"{a.model}-{a.effort}" if a.model and a.effort and not a.model.endswith("-" + a.effort) else a.model   # not x-high-high
             argv += ["--model", model] if model else []
             argv += ["--resume", self.thread] if self.thread else []
             return argv + ["--", text]
