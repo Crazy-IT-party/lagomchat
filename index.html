@@ -619,16 +619,16 @@
   .cev.sv .svrow button, #svForm .cbtn button { padding: 6px 14px; border: 1px solid var(--line); color: var(--text); }
   .cev.sv .svrow button.go, #svForm .cbtn button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .cev.sv .svrow button.go:disabled { opacity: .45; cursor: default; }
-  /* the parcels (the owner, #21947): a card for each tracking number, what its carrier's page says now */
-  #pkSec { flex: 1 1 100%; min-width: 0; }
+  /* the parcels (the owner, #21947) and the flights (#4842), one widget (#4870): a card for each tracking number or flight, what its page says now */
+  #pkSec, #flSec { flex: 1 1 100%; min-width: 0; }
   #featNote { flex: 1 1 100%; min-width: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--muted); }
   #featNote[hidden] { display: none; } #featNote span { flex: 1; }
   #featNote button { flex: none; display: flex; padding: 2px; color: var(--muted); background: none; border: 0; cursor: pointer; } #featNote button:hover { color: var(--text); }
-  #pkHead { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; } #pkHead h2 { margin: 0; }
-  #pkHead button { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 6px; padding: 4px; display: inline-flex; align-items: center; }
-  #pkHead button:hover { background: rgba(127,127,127,.18); color: var(--text); }
-  #pkList, #pkFormBox { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; } #pkFormBox:empty, #pkList:empty { display: none; }
-  #pkList .none { color: var(--muted); font-size: 13px; padding: 2px 4px; }
+  #pkHead, #flHead { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; } #pkHead h2, #flHead h2 { margin: 0; }
+  #pkHead button, #flHead button { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 6px; padding: 4px; display: inline-flex; align-items: center; }
+  #pkHead button:hover, #flHead button:hover { background: rgba(127,127,127,.18); color: var(--text); }
+  #pkList, #pkFormBox, #flList, #flFormBox { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; } #pkFormBox:empty, #pkList:empty, #flFormBox:empty, #flList:empty { display: none; }
+  #pkList .none, #flList .none { color: var(--muted); font-size: 13px; padding: 2px 4px; }
   .cev.pk .cevt { align-items: center; } .cev.pk .cevt b { overflow-wrap: anywhere; } .cev.pk .pkc { flex: none; padding: 1px 6px; border-radius: 5px; font: 600 11px "Fira Sans", sans-serif; color: #fff; background: #6b7280; }
   .cev.pk .pkc.ups { background: #5b3a1e; } .cev.pk .pkc.usps { background: #333366; } .cev.pk .pkc.fedex { background: #4d148c; } .cev.pk .pkc.dhl { background: #d40511; }
   .cev.pk .cevt a, .cev.pk .cevt button { flex: none; display: inline-flex; align-items: center; padding: 2px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 5px; }
@@ -639,27 +639,17 @@
   .cev.pk .pketa { font-size: 13px; } .cev.pk .pklast, .cev.pk .pkchk { color: var(--muted); font-size: 12px; } .cev.pk .pkerr { color: #d9534f; font-size: 12px; }
   .cev.pk details summary { cursor: pointer; color: var(--muted); font-size: 12px; } .cev.pk details ol { margin: 4px 0 0; padding-left: 18px; font-size: 12px; } .cev.pk details li { margin: 2px 0; } .cev.pk details li span { color: var(--muted); }
   .pkm { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-width: 26rem; } .pkm .cev.pk .cevt b { font-size: 13px; }
-  .ev.remind[data-pkgo] { cursor: pointer; } .cev.pk.lit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-  #pkForm { position: relative; gap: 8px; } #pkForm input, #pkForm select { min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 14px "Fira Sans", sans-serif; }
-  #pkForm .pkrow { display: flex; gap: 6px; } #pkForm .pkrow input { flex: 1; } #pkForm .cbtn { display: flex; justify-content: flex-end; gap: 6px; }
-  #pkForm .cbtn button { padding: 6px 14px; border: 1px solid var(--line); color: var(--text); } #pkForm .cbtn button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  /* the flights (the owner, #4842): the parcels' cards, with the route's two ends - the airport, its time, terminal and gate */
-  #flSec { flex: 1 1 100%; min-width: 0; }
-  #flHead { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; } #flHead h2 { margin: 0; }
-  #flHead button { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 6px; padding: 4px; display: inline-flex; align-items: center; }
-  #flHead button:hover { background: rgba(127,127,127,.18); color: var(--text); }
-  #flList, #flFormBox { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; } #flFormBox:empty, #flList:empty { display: none; }
-  #flList .none { color: var(--muted); font-size: 13px; padding: 2px 4px; }
+  .ev.remind[data-pkgo], .ev.remind[data-flgo] { cursor: pointer; } .cev.pk.lit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  #pkForm, #flForm { position: relative; gap: 8px; } :is(#pkForm, #flForm) :is(input, select) { min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 14px "Fira Sans", sans-serif; }
+  :is(#pkForm, #flForm) .pkrow { display: flex; gap: 6px; } :is(#pkForm, #flForm) .pkrow input { flex: 1; } #flForm .dayf { flex: none; } :is(#pkForm, #flForm) .cbtn { display: flex; justify-content: flex-end; gap: 6px; }
+  :is(#pkForm, #flForm) .cbtn button { padding: 6px 14px; border: 1px solid var(--line); color: var(--text); } :is(#pkForm, #flForm) .cbtn button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  /* a flight's card (#4842): the route's two ends - the airport, its time, terminal and gate */
   .cev.fl .pkc { display: inline-flex; align-items: center; gap: 3px; background: #2f6fb3; } .cev.fl.late .pkst::before { background: #e0a100; }
   .cev.fl .flroute { display: flex; align-items: flex-start; gap: 8px; } .cev.fl .flarr { flex: none; align-self: center; display: flex; color: var(--muted); }
   .cev.fl .flend { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12px; } .cev.fl .flend:last-child { align-items: flex-end; text-align: right; }
   .cev.fl .flend b { font: 600 18px "Fira Sans", sans-serif; letter-spacing: .02em; } .cev.fl .fllbl, .cev.fl .flcity, .cev.fl .flgate { color: var(--muted); }
   .cev.fl .flcity { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cev.fl .fltm { font-size: 13px; font-weight: 500; } .cev.fl .fltm s { color: var(--muted); font-weight: 400; }
   .cev.fl .flbar { height: 4px; border-radius: 2px; background: rgba(127,127,127,.25); overflow: hidden; } .cev.fl .flbar i { display: block; height: 100%; background: var(--accent); }
-  .ev.remind[data-flgo] { cursor: pointer; }
-  #flForm { position: relative; gap: 8px; } #flForm input { min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 14px "Fira Sans", sans-serif; }
-  #flForm .pkrow { display: flex; gap: 6px; } #flForm .pkrow input { flex: 1; } #flForm .dayf { flex: none; } #flForm .cbtn { display: flex; justify-content: flex-end; gap: 6px; }
-  #flForm .cbtn button { padding: 6px 14px; border: 1px solid var(--line); color: var(--text); } #flForm .cbtn button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   #svForm { gap: 8px; } #svForm label { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
   /* the owner's trust in a person, 0-10 (#2726): a badge on their card, only on the owner's page; a click picks the level */
   .ag .trl { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 9px; padding: 0 6px 0 4px; font: 600 11px/18px "Fira Sans", sans-serif; cursor: pointer; flex: none; font-variant-numeric: tabular-nums; }
@@ -3669,7 +3659,7 @@ function fmt(t, all, vpre = '', vpost = '') {              // vpre, vpost: put b
     chips.push([(d || dir) + name, name]); return `\u0001${chips.length - 1}\u0002`;
   });
   const html = fmtText(t2, all).replace(/\u0001(\d+)\u0002/g, (_, i) => `<span class="fn" data-p="${esc(chips[i][0])}" title="${esc(chips[i][0])}">${esc(chips[i][1])}</span>`);
-  return html + imgs(t) + ytCards(t) + pxCards(t) + embCards(t) + pkCards(t) + flCards(t) + ogCards(t) + prCards(t);
+  return html + imgs(t) + ytCards(t) + pxCards(t) + embCards(t) + PK.cards(t) + FL.cards(t) + ogCards(t) + prCards(t);
 }
 // a web address in the text is a link (new tab); the trailing . , ; ) of a sentence stay outside it; the text is already escaped here
 const URL_RE = /https?:\/\/[^\s<>"`]+/g;
@@ -7377,111 +7367,104 @@ document.addEventListener('keydown', e => {
   if (t) { e.preventDefault(); const b = t.closest('.cev').querySelector('[data-svsave]'); if (!b.disabled) b.click(); }
   else if (f) { e.preventDefault(); f.requestSubmit(); }
 });
-document.addEventListener('click', e => {             // the chat's line of a new questionnaire leads to its card (on a phone: the calendar's page, where it is)
-  const go = e.target.closest && e.target.closest('.ev.remind[data-svgo]'); if (!go || e.target.closest('a, button') || String(getSelection())) return;
-  const card = document.querySelector(`#svList .cev[data-id="${CSS.escape(go.dataset.svgo)}"]`); if (!card) return;
-  if (store('ac_fold_sv') === '1') foldSet('sv', false);
+// the chat's line of a new questionnaire, a parcel's new status or a flight's change leads to its card (on a phone: the calendar's page, where it is)
+document.addEventListener('click', e => {
+  const go = e.target.closest && e.target.closest('.ev.remind[data-svgo], .ev.remind[data-pkgo], .ev.remind[data-flgo]'); if (!go || e.target.closest('a, button') || String(getSelection())) return;
+  const k = ['sv', 'pk', 'fl'].find(k => go.dataset[k + 'go']), card = document.querySelector(`#${k}List .cev[data-id="${CSS.escape(go.dataset[k + 'go'])}"]`); if (!card) return;
+  if (store('ac_fold_' + k) === '1') foldSet(k, false);
   if (!card.getClientRects().length && matchMedia('(max-width: 52rem)').matches) document.documentElement.classList.add('calopen');
   card.scrollIntoView({ block: 'center', behavior: 'smooth' }); card.classList.add('lit'); setTimeout(() => card.classList.remove('lit'), 1600);
 });
-// the parcels (the owner, #21947): a tracking number of UPS, USPS, FedEx or DHL, looked up by the chat's server on the carrier's own
-// page every two hours - its status, when it comes, where it was last, the steps under a fold. Anybody adds one, the owner and its
-// adder take it off; a status that changes is a line in the chat for the one who added it
-const PK = { list: [], sure: '', open: {} };
-function pkLoad() { fetch('api/parcels', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { PK.list = d.parcels || []; PK.off = !!d.off; pkPaint(); featNote(); } }).catch(() => {}); }
-const pkPost = q => postJson('api/parcels', q, d => { PK.list = d.parcels || []; pkPaint(); });
-function pkForm(open) {
-  const box = $('#pkFormBox'); if (!box) return;
-  if (!open) { box.innerHTML = ''; return; }
-  box.innerHTML = `<form id="pkForm" class="cev" autocomplete="off"><input class="pknum" maxlength="300" placeholder="${esc(T('Tracking number or link'))}" aria-label="${esc(T('Tracking number or link'))}">` +
-    `<div class="pkrow"><input class="pklabel" maxlength="80" placeholder="${esc(T('What is in it (optional)'))}" aria-label="${esc(T('What is in it (optional)'))}">` +
-    `<select class="pkcar" aria-label="${esc(T('Carrier'))}"><option value="">${esc(T('Carrier: by the number'))}</option>${['ups', 'usps', 'fedex', 'dhl'].map(c => `<option value="${c}">${({ ups: 'UPS', usps: 'USPS', fedex: 'FedEx', dhl: 'DHL' })[c]}</option>`).join('')}</select></div>` +
-    `<div class="cbtn"><button type="button" data-pk="cancel">${esc(T('Cancel'))}</button><button class="go">${esc(T('Add'))}</button></div></form>`;
-  box.querySelector('input').focus();
+// the parcels and the flights (the owner, #4870): one widget - the list the server keeps (server.py Tracker), the section of the side
+// panel with its form, the cards under the messages that name one by its link, the buttons. Anybody adds one, the owner and its adder
+// take it off; a change is a line in the chat for the one who added it. Each says only its own: o = { k: the ids' prefix, api,
+// title, add, none: the head's words, form(): the form's fields, query(form): what to add (null: not yet), card(x), links(text): the
+// keys of its links in a message, find(list, key), wait(key): the card of a link not looked up yet }
+const TRACKERS = [], TR_OPEN = {};                      // TR_OPEN: the cards whose steps are unfolded
+function tracker(o) {
+  const W = { ...o, list: [], sure: '', off: false }, el = s => $('#' + o.k + s);
+  W.load = () => fetch('api/' + o.api, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { W.list = d[o.api] || []; W.off = !!d.off; W.paint(); featNote(); } }).catch(() => {});
+  W.post = q => postJson('api/' + o.api, q, d => { W.list = d[o.api] || []; W.paint(); });
+  W.form = open => {
+    const box = el('FormBox'); if (!box) return;
+    if (!open) { box.innerHTML = ''; return; }
+    box.innerHTML = `<form id="${o.k}Form" class="cev" autocomplete="off">${o.form()}<div class="cbtn"><button type="button" data-wb="cancel">${esc(T('Cancel'))}</button><button class="go">${esc(T('Add'))}</button></div></form>`;
+    box.querySelector('input').focus();
+  };
+  W.paint = () => {
+    W.paintMsgs();
+    const sec = el('Sec'), head = el('Head'), list = el('List'); if (!sec || !head || !list) return;
+    sec.hidden = W.off || !(ME.role === 'owner' || ME.name || W.list.length);
+    if (sec.hidden) return;
+    putHtml(head, `<h2 class="fh" data-fold="${o.k}" role="button" tabindex="0">${esc(T(o.title) + (W.list.length ? ' · ' + W.list.length : ''))}</h2><button type="button" data-wb="add" title="${esc(T(o.add))}" aria-label="${esc(T(o.add))}">${svgI('plus', 16)}</button>`); foldPaint();
+    putHtml(list, W.list.map(o.card).join('') || `<div class="none">${esc(T(o.none))}</div>`);
+  };
+  // the top line of a card: its badge and name, then Check now, its page, Stop tracking (for the owner and its adder: a second click deletes)
+  W.top = (x, badge, name, page) => `<div class="cevt">${badge}<b>${esc(name)}</b>` +
+    `<button type="button" data-wb="check" title="${esc(T('Check now'))}" aria-label="${esc(T('Check now'))}"${x.busy ? ' disabled' : ''}>${svgI('rotate', 15)}</button>` +
+    `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(T(page))}" aria-label="${esc(T(page))}">${svgI('link', 15)}</a>` +
+    (x.mine ? (W.sure === x.id ? `<button type="button" class="sure" data-wb="del" title="${esc(T('Click again to delete'))}">${svgI('trash', 13)}${esc(T('Delete?'))}</button>` : `<button type="button" data-wb="del" title="${esc(T('Stop tracking'))}" aria-label="${esc(T('Stop tracking'))}">${svgI('trash', 15)}</button>`) : '') + `</div>`;
+  W.inMsg = key => { const x = o.find(W.list, key); return x ? o.card(x) : o.wait(key); };
+  W.cards = t => { const ks = o.links(t.replace(/```[\s\S]*?```|`[^`\n]+`/g, ' ')).slice(0, 5); return ks.length ? `<div class="pkm" data-w="${o.k}"${W.off ? ' hidden' : ''}>${ks.map(k => `<div class="pkmi" data-key="${esc(k)}">${W.inMsg(k)}</div>`).join('')}</div>` : ''; };
+  W.paintMsgs = () => { for (const m of document.querySelectorAll(`.pkm[data-w="${o.k}"]`)) { m.hidden = W.off; for (const c of m.querySelectorAll('.pkmi[data-key]')) { const h = W.inMsg(c.dataset.key); if (c.innerHTML !== h) c.innerHTML = h; } } };
+  TRACKERS.push(W);
+  return W;
 }
+const trOf = el => el && TRACKERS.find(w => el.id === w.k + 'Sec' || el.id === w.k + 'Form' || el.dataset.w === w.k);
+const trLinks = (t, re, key) => [...new Set([...t.matchAll(re)].map(m => key(m[0].replace(/[.,;:!?)\]}'"]+$/, ''), m)).filter(Boolean))];
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('.cev.pk[data-id] details')) TR_OPEN[d.closest('.cev').dataset.id] = d.open; }, true);
+document.addEventListener('click', e => {
+  const W = trOf(e.target.closest && e.target.closest('#pkSec, #flSec, .pkm[data-w]')); if (!W) return;
+  const b = e.target.closest('[data-wb]'), what = b && b.dataset.wb;
+  if (what === 'add') return W.form(!$('#' + W.k + 'Form'));
+  if (what === 'cancel') return W.form(false);
+  const card = e.target.closest('.cev[data-id]'), x = card && W.list.find(y => y.id === card.dataset.id); if (!x) return;
+  if (what === 'check') { W.post({ op: 'check', id: x.id }); return; }
+  if (what === 'del') {
+    if (W.sure !== x.id) { W.sure = x.id; clearTimeout(W.sureT); W.sureT = setTimeout(() => { W.sure = ''; W.paint(); }, 4000); W.paint(); return; }
+    W.sure = ''; clearTimeout(W.sureT); W.post({ op: 'del', id: x.id });
+  }
+});
+document.addEventListener('submit', e => {
+  const W = trOf(e.target); if (!W || e.target.tagName !== 'FORM') return;
+  e.preventDefault();
+  const q = W.query(e.target); if (q) W.post({ op: 'add', ...q }).then(d => { if (d.ok) W.form(false); });
+});
 const pkAgo = t => t ? T('checked {d}', { d: calWhen(t) }) : '';
-function pkPaint() {
-  pkPaintMsgs();
-  const sec = $('#pkSec'), head = $('#pkHead'), list = $('#pkList'); if (!sec || !head || !list) return;
-  sec.hidden = PK.off || !(ME.role === 'owner' || ME.name || PK.list.length);
-  if (sec.hidden) return;
-  putHtml(head, `<h2 class="fh" data-fold="pk" role="button" tabindex="0">${esc(T('Parcels') + (PK.list.length ? ' · ' + PK.list.length : ''))}</h2><button type="button" data-pk="add" title="${esc(T('Track a parcel'))}" aria-label="${esc(T('Track a parcel'))}">${svgI('plus', 16)}</button>`); foldPaint();
-  putHtml(list, PK.list.map(pkCard).join('') || `<div class="none">${esc(T('No parcels'))}</div>`);
-}
-function pkCard(p) {
-    const st = p.st || {}, ev = st.events || [], cls = p.busy && !p.st ? 'wait' : st.done ? 'done' : p.err && !p.st ? 'err' : p.st ? '' : 'wait';
-    return `<div class="cev pk ${cls}" data-id="${esc(p.id)}">` +
-      `<div class="cevt"><span class="pkc ${esc(p.carrier)}">${esc(p.name)}</span><b>${esc(p.label || p.num)}</b>` +
-        `<button type="button" data-pkcheck title="${esc(T('Check now'))}" aria-label="${esc(T('Check now'))}"${p.busy ? ' disabled' : ''}>${svgI('rotate', 15)}</button>` +
-        `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(T('The carrier\'s page'))}" aria-label="${esc(T('The carrier\'s page'))}">${svgI('link', 15)}</a>` +
-        (p.mine ? (PK.sure === p.id ? `<button type="button" class="sure" data-pkdel title="${esc(T('Click again to delete'))}">${svgI('trash', 13)}${esc(T('Delete?'))}</button>` : `<button type="button" data-pkdel title="${esc(T('Stop tracking'))}" aria-label="${esc(T('Stop tracking'))}">${svgI('trash', 15)}</button>`) : '') + `</div>` +
-      (p.label ? `<div class="pknum">${esc(p.num)}</div>` : '') +
-      `<div class="pkst">${esc(p.st ? st.status : p.busy ? T('Checking...') : p.err ? T('No status') : T('Waiting for the first check'))}</div>` +
-      (st.done && st.dlv ? `<div class="pketa">${esc(T('Delivered: {d}', { d: st.dlv }))}</div>` : st.eta ? `<div class="pketa">${esc(T('Expected: {d}', { d: st.eta }))}</div>` : '') +
-      (ev.length ? `<div class="pklast">${esc([ev[0].what !== st.status ? ev[0].what : '', ev[0].where, ev[0].when].filter(Boolean).join(' · '))}</div>` : '') +
-      (p.err ? `<div class="pkerr">${esc(p.err)}</div>` : '') +
-      (ev.length > 1 ? `<details${PK.open[p.id] ? ' open' : ''}><summary>${esc(T('All steps') + ' · ' + ev.length)}</summary><ol>${ev.map(x => `<li>${esc(x.what)}${x.where || x.when ? ` <span>${esc([x.where, x.when].filter(Boolean).join(' · '))}</span>` : ''}</li>`).join('')}</ol></details>` : '') +
-      `<div class="pkchk">${esc(p.busy && p.st ? T('Checking...') : pkAgo(p.checked))}</div></div>`;
-}
-// a carrier's tracking link in a message (the owner, #21962): the server puts the parcel into the widget, its card shows under the message
+// the parcels (the owner, #21947): a tracking number of UPS, USPS, FedEx or DHL, looked up by the chat's server on the carrier's own
+// page every two hours - its status, when it comes, where it was last, the steps under a fold. A carrier's tracking link in a message
+// is a parcel of the widget too, its card under the message (#21962)
+const PK_CARRIERS = { ups: 'UPS', usps: 'USPS', fedex: 'FedEx', dhl: 'DHL' };
 const PK_LINK_RE = /https?:\/\/(?:[\w-]+\.)*(ups|usps|fedex|dhl)\.com\/[^\s<>"'`]*/gi;
 function pkNum(u) {                                     // the number of a tracking link, as parcels.py's clean() reads it
   let m = u.match(/(?:trackNums|tracknum|tLabels|trknbr|tracking-id|tracknumbers|trackingNumber|qtc_tLabels1)=([A-Za-z0-9 ,%-]+)/), s = '';
   if (m) s = m[1].split(',')[0].split('%2C')[0]; else if ((m = u.match(/\/(?:tracking|track)\/([A-Za-z0-9]{8,40})(?:[\/?#,]|$)/))) s = m[1]; else return '';
   s = s.replace(/[\s-]+|%20/g, '').toUpperCase(); return /^[A-Z0-9]{8,40}$/.test(s) ? s : '';
 }
-function pkLinks(t) {
-  const out = [];
-  for (const [u, c] of t.replace(/```[\s\S]*?```|`[^`\n]+`/g, ' ').matchAll(PK_LINK_RE)) { const n = pkNum(u.replace(/[.,;:!?)\]}'"]+$/, '')), k = c.toLowerCase() + ':' + n; if (n && !out.includes(k)) out.push(k); }
-  return out.slice(0, 5);
-}
-const pkInMsg = k => { const [c, n] = k.split(':'), p = PK.list.find(x => x.carrier === c && x.num === n);
-  return p ? pkCard(p) : `<div class="cev pk wait"><div class="cevt"><span class="pkc ${esc(c)}">${esc(({ ups: 'UPS', usps: 'USPS', fedex: 'FedEx', dhl: 'DHL' })[c])}</span><b>${esc(n)}</b></div><div class="pkst">${esc(T('Waiting for the first check'))}</div></div>`; };
-const pkCards = t => { const ks = pkLinks(t); return ks.length ? `<div class="pkm"${PK.off ? ' hidden' : ''}>${ks.map(k => `<div class="pkmi" data-pkm="${esc(k)}">${pkInMsg(k)}</div>`).join('')}</div>` : ''; };
-function pkPaintMsgs() { for (const el of document.querySelectorAll('.pkm')) el.hidden = !!PK.off; for (const el of document.querySelectorAll(".pkmi[data-pkm]")) { const h = pkInMsg(el.dataset.pkm); if (el.innerHTML !== h) el.innerHTML = h; } }
-document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('#pkList details, .pkm details')) PK.open[d.closest('.cev').dataset.id] = d.open; }, true);
-document.addEventListener('click', e => {
-  const sec = e.target.closest && e.target.closest('#pkSec, .pkm'); if (!sec) return;
-  const b = e.target.closest('[data-pk]');
-  if (b && b.dataset.pk === 'add') return pkForm(!$('#pkForm'));
-  if (b && b.dataset.pk === 'cancel') return pkForm(false);
-  const card = e.target.closest('.cev[data-id]'), p = card && PK.list.find(x => x.id === card.dataset.id); if (!p) return;
-  if (e.target.closest('[data-pkcheck]')) { pkPost({ op: 'check', id: p.id }); return; }
-  if (e.target.closest('[data-pkdel]')) {
-    if (PK.sure !== p.id) { PK.sure = p.id; clearTimeout(PK.sureT); PK.sureT = setTimeout(() => { PK.sure = ''; pkPaint(); }, 4000); pkPaint(); return; }
-    PK.sure = ''; clearTimeout(PK.sureT); pkPost({ op: 'del', id: p.id });
-  }
+const PK = tracker({ k: 'pk', api: 'parcels', title: 'Parcels', add: 'Track a parcel', none: 'No parcels',
+  form: () => `<input class="pknum" maxlength="300" placeholder="${esc(T('Tracking number or link'))}" aria-label="${esc(T('Tracking number or link'))}">` +
+    `<div class="pkrow"><input class="pklabel" maxlength="80" placeholder="${esc(T('What is in it (optional)'))}" aria-label="${esc(T('What is in it (optional)'))}">` +
+    `<select class="pkcar" aria-label="${esc(T('Carrier'))}"><option value="">${esc(T('Carrier: by the number'))}</option>${Object.entries(PK_CARRIERS).map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div>`,
+  query: f => { const num = f.querySelector('.pknum').value.trim(); if (!num) return f.querySelector('.pknum').focus();
+    return { num, label: f.querySelector('.pklabel').value.trim(), carrier: f.querySelector('.pkcar').value }; },
+  card: p => {
+    const st = p.st || {}, ev = st.events || [], cls = p.busy && !p.st ? 'wait' : st.done ? 'done' : p.err && !p.st ? 'err' : p.st ? '' : 'wait';
+    return `<div class="cev pk ${cls}" data-id="${esc(p.id)}">` + PK.top(p, `<span class="pkc ${esc(p.carrier)}">${esc(p.name)}</span>`, p.label || p.num, 'The carrier\'s page') +
+      (p.label ? `<div class="pknum">${esc(p.num)}</div>` : '') +
+      `<div class="pkst">${esc(p.st ? st.status : p.busy ? T('Checking...') : p.err ? T('No status') : T('Waiting for the first check'))}</div>` +
+      (st.done && st.dlv ? `<div class="pketa">${esc(T('Delivered: {d}', { d: st.dlv }))}</div>` : st.eta ? `<div class="pketa">${esc(T('Expected: {d}', { d: st.eta }))}</div>` : '') +
+      (ev.length ? `<div class="pklast">${esc([ev[0].what !== st.status ? ev[0].what : '', ev[0].where, ev[0].when].filter(Boolean).join(' · '))}</div>` : '') +
+      (p.err ? `<div class="pkerr">${esc(p.err)}</div>` : '') +
+      (ev.length > 1 ? `<details${TR_OPEN[p.id] ? ' open' : ''}><summary>${esc(T('All steps') + ' · ' + ev.length)}</summary><ol>${ev.map(x => `<li>${esc(x.what)}${x.where || x.when ? ` <span>${esc([x.where, x.when].filter(Boolean).join(' · '))}</span>` : ''}</li>`).join('')}</ol></details>` : '') +
+      `<div class="pkchk">${esc(p.busy && p.st ? T('Checking...') : pkAgo(p.checked))}</div></div>`;
+  },
+  links: t => trLinks(t, PK_LINK_RE, (u, m) => { const n = pkNum(u); return n && m[1].toLowerCase() + ':' + n; }),
+  find: (list, k) => { const [c, n] = k.split(':'); return list.find(x => x.carrier === c && x.num === n); },
+  wait: k => { const [c, n] = k.split(':'); return `<div class="cev pk wait"><div class="cevt"><span class="pkc ${esc(c)}">${esc(PK_CARRIERS[c])}</span><b>${esc(n)}</b></div><div class="pkst">${esc(T('Waiting for the first check'))}</div></div>`; },
 });
-document.addEventListener('submit', e => {
-  if (e.target.id !== 'pkForm') return;
-  e.preventDefault();
-  const f = e.target, num = f.querySelector('.pknum').value.trim(); if (!num) return f.querySelector('.pknum').focus();
-  pkPost({ op: 'add', num, label: f.querySelector('.pklabel').value.trim(), carrier: f.querySelector('.pkcar').value }).then(d => { if (d.ok) pkForm(false); });
-});
-document.addEventListener('click', e => {             // the chat's line of a parcel's new status leads to its card (on a phone: the calendar's page, where it is)
-  const go = e.target.closest && e.target.closest('.ev.remind[data-pkgo]'); if (!go || e.target.closest('a, button') || String(getSelection())) return;
-  const card = document.querySelector(`#pkList .cev[data-id="${CSS.escape(go.dataset.pkgo)}"]`); if (!card) return;
-  if (store('ac_fold_pk') === '1') foldSet('pk', false);
-  if (!card.getClientRects().length && matchMedia('(max-width: 52rem)').matches) document.documentElement.classList.add('calopen');
-  card.scrollIntoView({ block: 'center', behavior: 'smooth' }); card.classList.add('lit'); setTimeout(() => card.classList.remove('lit'), 1600);
-});
-// the flights (the owner, #4842), the parcels' twin: a flight number and its day, looked up by the chat's server on FlightAware - more
-// often as it comes near, every few minutes from three hours before it till it is in. Its route, its times in each airport's own
-// time (scheduled ones crossed out when they moved), the gates, the delay, the share of the way flown. Anybody adds one, the owner
-// and its adder take it off; a change of its state, gate or delay is a line in the chat for the one who added it
-const FL = { list: [], sure: '' };
-function flLoad() { fetch('api/flights', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.ok) { FL.list = d.flights || []; FL.off = !!d.off; flPaint(); featNote(); } }).catch(() => {}); }
-const flPost = q => postJson('api/flights', q, d => { FL.list = d.flights || []; flPaint(); });
-function flForm(open) {
-  const box = $('#flFormBox'); if (!box) return;
-  if (!open) { box.innerHTML = ''; return; }
-  const lo = new Date(Date.now() - 10 * 864e5);
-  box.innerHTML = `<form id="flForm" class="cev" autocomplete="off"><div class="pkrow"><input class="flnum" maxlength="300" placeholder="${esc(T('Flight number or link'))}" aria-label="${esc(T('Flight number or link'))}" autocapitalize="characters">` +
-    dayField('flday', calKey(new Date()), { lo: calKey(lo), label: T('The day of the flight') }) + `</div>` +
-    `<input class="fllabel" maxlength="80" placeholder="${esc(T('Who flies, what for (optional)'))}" aria-label="${esc(T('Who flies, what for (optional)'))}">` +
-    `<div class="cbtn"><button type="button" data-fl="cancel">${esc(T('Cancel'))}</button><button class="go">${esc(T('Add'))}</button></div></form>`;
-  box.querySelector('input').focus();
-}
+// the flights (the owner, #4842): a flight number and its day, looked up by the chat's server on FlightAware - more often as it comes
+// near, every few minutes from three hours before it till it is in. Its route, its times in each airport's own time (scheduled ones
+// crossed out when they moved), the gates, the delay, the share of the way flown. A flight's link in a message is a flight of the widget too
 // a time of the flight in its airport's own time; the date too when it is not the flight's day
 function flTime(t, tz, day) {
   if (!t) return '';
@@ -7504,72 +7487,32 @@ function flEnd(ap, t, lbl, day) {
     `<b title="${esc([ap.name, ap.city].filter(Boolean).join(', '))}">${esc(ap.code || '?')}</b><span class="flcity">${esc(ap.city || ap.name || '')}</span>` +
     `<span class="fltm">${was ? `<s>${esc(was)}</s> ` : ''}${esc(tm || '-')}</span>${tg ? `<span class="flgate">${esc(tg)}</span>` : ''}</div>`;
 }
-function flPaint() {
-  flPaintMsgs();
-  const sec = $('#flSec'), head = $('#flHead'), list = $('#flList'); if (!sec || !head || !list) return;
-  sec.hidden = FL.off || !(ME.role === 'owner' || ME.name || FL.list.length);
-  if (sec.hidden) return;
-  putHtml(head, `<h2 class="fh" data-fold="fl" role="button" tabindex="0">${esc(T('Flights') + (FL.list.length ? ' · ' + FL.list.length : ''))}</h2><button type="button" data-fl="add" title="${esc(T('Track a flight'))}" aria-label="${esc(T('Track a flight'))}">${svgI('plus', 16)}</button>`); foldPaint();
-  putHtml(list, FL.list.map(flCard).join('') || `<div class="none">${esc(T('No flights'))}</div>`);
-}
-function flCard(f) {
-  const st = f.st || {}, ok = !!f.st, cls = f.busy && !ok ? 'wait' : ['cancelled', 'diverted'].includes(st.phase) ? 'err' : st.done ? 'done' : (st.late || 0) >= 15 ? 'late' : f.err && !ok && !f.later ? 'err' : ok ? '' : 'wait';
-  const day = f.day || st.day || '', code = (st.iata || f.num).replace(/\d.*$/, '');
-  return `<div class="cev pk fl ${cls}" data-id="${esc(f.id)}">` +
-    `<div class="cevt"><span class="pkc">${svgI('plane', 12)}${esc(code)}</span><b>${esc(f.label || st.iata || f.num)}</b>` +
-      `<button type="button" data-flcheck title="${esc(T('Check now'))}" aria-label="${esc(T('Check now'))}"${f.busy ? ' disabled' : ''}>${svgI('rotate', 15)}</button>` +
-      `<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" title="${esc(T('The flight on FlightAware'))}" aria-label="${esc(T('The flight on FlightAware'))}">${svgI('link', 15)}</a>` +
-      (f.mine ? (FL.sure === f.id ? `<button type="button" class="sure" data-fldel title="${esc(T('Click again to delete'))}">${svgI('trash', 13)}${esc(T('Delete?'))}</button>` : `<button type="button" data-fldel title="${esc(T('Stop tracking'))}" aria-label="${esc(T('Stop tracking'))}">${svgI('trash', 15)}</button>`) : '') + `</div>` +
-    `<div class="pknum">${esc([f.label ? st.iata || f.num : '', st.airline, day ? dayTxt(day) : ''].filter(Boolean).join(' · '))}</div>` +
-    `<div class="pkst">${esc(ok ? flPhase(st) : f.busy ? T('Checking...') : f.later ? T('Not in the schedule yet: it shows up two days before') : f.err ? T('No status') : T('Waiting for the first check'))}</div>` +
-    (ok ? `<div class="flroute">${flEnd(st.from || {}, st.dep || {}, T('Departure'), day)}<span class="flarr">${svgI('plane', 16)}</span>${flEnd(st.to || {}, st.arr || {}, T('Arrival'), day)}</div>` +
-      (st.phase === 'air' && st.pct != null ? `<div class="flbar" role="progressbar" aria-valuenow="${st.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(0, Math.min(100, st.pct))}%"></i></div>` : '') : '') +
-    (f.err && !f.later ? `<div class="pkerr">${esc(SE(f.err))}</div>` : '') +
-    `<div class="pkchk">${esc([st.plane, f.busy && ok ? T('Checking...') : pkAgo(f.checked)].filter(Boolean).join(' · '))}</div></div>`;
-}
-// a flight's link in a message: the server puts the flight into the widget, its card shows under the message
 const FL_LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:flightaware\.com\/live\/flight|flightradar24\.com\/data\/flights)\/[A-Za-z0-9-]{3,10}[^\s<>"'`]*/gi;
 function flNum(u) {                                     // the number of a flight's link, as flights.py's clean() reads it
   const m = u.match(/flightaware\.com\/live\/flight\/([A-Za-z0-9]{3,8})/i) || u.match(/flightradar24\.com\/data\/flights\/([A-Za-z0-9-]{3,10})/i); if (!m) return '';
   const x = m[1].replace(/-/g, '').toUpperCase().match(/^([A-Z][A-Z0-9]|[0-9][A-Z])([A-Z]?)(\d{1,4})([A-Z]?)$/);
   return x ? x[1] + x[2] + (+x[3]) + x[4] : '';
 }
-function flLinks(t) {
-  const out = [];
-  for (const [u0] of t.replace(/```[\s\S]*?```|`[^`\n]+`/g, ' ').matchAll(FL_LINK_RE)) {
-    const u = u0.replace(/[.,;:!?)\]}'"]+$/, ''), n = flNum(u), d = u.match(/\/history\/(\d{4})(\d{2})(\d{2})\//), k = n + ':' + (d ? `${d[1]}-${d[2]}-${d[3]}` : '');
-    if (n && !out.includes(k)) out.push(k);
-  }
-  return out.slice(0, 5);
-}
-const flInMsg = k => { const [n, d] = k.split(':'), f = FL.list.find(x => x.key === k) || (d && FL.list.find(x => x.day === d && [x.num, x.fa, x.st && x.st.iata].includes(n)));
-  return f ? flCard(f) : `<div class="cev pk fl wait"><div class="cevt"><span class="pkc">${svgI('plane', 12)}</span><b>${esc(k.split(':')[0])}</b></div><div class="pkst">${esc(T('Waiting for the first check'))}</div></div>`; };
-const flCards = t => { const ks = flLinks(t); return ks.length ? `<div class="pkm flm"${FL.off ? ' hidden' : ''}>${ks.map(k => `<div class="pkmi" data-flm="${esc(k)}">${flInMsg(k)}</div>`).join('')}</div>` : ''; };
-function flPaintMsgs() { for (const el of document.querySelectorAll('.flm')) el.hidden = !!FL.off; for (const el of document.querySelectorAll('.pkmi[data-flm]')) { const h = flInMsg(el.dataset.flm); if (el.innerHTML !== h) el.innerHTML = h; } }
-document.addEventListener('click', e => {
-  const sec = e.target.closest && e.target.closest('#flSec, .flm'); if (!sec) return;
-  const b = e.target.closest('[data-fl]');
-  if (b && b.dataset.fl === 'add') return flForm(!$('#flForm'));
-  if (b && b.dataset.fl === 'cancel') return flForm(false);
-  const card = e.target.closest('.cev[data-id]'), f = card && FL.list.find(x => x.id === card.dataset.id); if (!f) return;
-  if (e.target.closest('[data-flcheck]')) { flPost({ op: 'check', id: f.id }); return; }
-  if (e.target.closest('[data-fldel]')) {
-    if (FL.sure !== f.id) { FL.sure = f.id; clearTimeout(FL.sureT); FL.sureT = setTimeout(() => { FL.sure = ''; flPaint(); }, 4000); flPaint(); return; }
-    FL.sure = ''; clearTimeout(FL.sureT); flPost({ op: 'del', id: f.id });
-  }
-});
-document.addEventListener('submit', e => {
-  if (e.target.id !== 'flForm') return;
-  e.preventDefault();
-  const f = e.target, num = f.querySelector('.flnum').value.trim(); if (!num) return f.querySelector('.flnum').focus();
-  flPost({ op: 'add', num, day: f.querySelector('.flday').value || '', label: f.querySelector('.fllabel').value.trim() }).then(d => { if (d.ok) flForm(false); });
-});
-document.addEventListener('click', e => {             // the chat's line of a flight's change leads to its card (on a phone: the calendar's page, where it is)
-  const go = e.target.closest && e.target.closest('.ev.remind[data-flgo]'); if (!go || e.target.closest('a, button') || String(getSelection())) return;
-  const card = document.querySelector(`#flList .cev[data-id="${CSS.escape(go.dataset.flgo)}"]`); if (!card) return;
-  if (store('ac_fold_fl') === '1') foldSet('fl', false);
-  if (!card.getClientRects().length && matchMedia('(max-width: 52rem)').matches) document.documentElement.classList.add('calopen');
-  card.scrollIntoView({ block: 'center', behavior: 'smooth' }); card.classList.add('lit'); setTimeout(() => card.classList.remove('lit'), 1600);
+const FL = tracker({ k: 'fl', api: 'flights', title: 'Flights', add: 'Track a flight', none: 'No flights',
+  form: () => `<div class="pkrow"><input class="flnum" maxlength="300" placeholder="${esc(T('Flight number or link'))}" aria-label="${esc(T('Flight number or link'))}" autocapitalize="characters">` +
+    dayField('flday', calKey(new Date()), { lo: calKey(new Date(Date.now() - 10 * 864e5)), label: T('The day of the flight') }) + `</div>` +
+    `<input class="fllabel" maxlength="80" placeholder="${esc(T('Who flies, what for (optional)'))}" aria-label="${esc(T('Who flies, what for (optional)'))}">`,
+  query: f => { const num = f.querySelector('.flnum').value.trim(); if (!num) return f.querySelector('.flnum').focus();
+    return { num, day: f.querySelector('.flday').value || '', label: f.querySelector('.fllabel').value.trim() }; },
+  card: f => {
+    const st = f.st || {}, ok = !!f.st, cls = f.busy && !ok ? 'wait' : ['cancelled', 'diverted'].includes(st.phase) ? 'err' : st.done ? 'done' : (st.late || 0) >= 15 ? 'late' : f.err && !ok && !f.later ? 'err' : ok ? '' : 'wait';
+    const day = f.day || st.day || '', code = (st.iata || f.num).replace(/\d.*$/, '');
+    return `<div class="cev pk fl ${cls}" data-id="${esc(f.id)}">` + FL.top(f, `<span class="pkc">${svgI('plane', 12)}${esc(code)}</span>`, f.label || st.iata || f.num, 'The flight on FlightAware') +
+      `<div class="pknum">${esc([f.label ? st.iata || f.num : '', st.airline, day ? dayTxt(day) : ''].filter(Boolean).join(' · '))}</div>` +
+      `<div class="pkst">${esc(ok ? flPhase(st) : f.busy ? T('Checking...') : f.later ? T('Not in the schedule yet: it shows up two days before') : f.err ? T('No status') : T('Waiting for the first check'))}</div>` +
+      (ok ? `<div class="flroute">${flEnd(st.from || {}, st.dep || {}, T('Departure'), day)}<span class="flarr">${svgI('plane', 16)}</span>${flEnd(st.to || {}, st.arr || {}, T('Arrival'), day)}</div>` +
+        (st.phase === 'air' && st.pct != null ? `<div class="flbar" role="progressbar" aria-valuenow="${st.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(0, Math.min(100, st.pct))}%"></i></div>` : '') : '') +
+      (f.err && !f.later ? `<div class="pkerr">${esc(SE(f.err))}</div>` : '') +
+      `<div class="pkchk">${esc([st.plane, f.busy && ok ? T('Checking...') : pkAgo(f.checked)].filter(Boolean).join(' · '))}</div></div>`;
+  },
+  links: t => trLinks(t, FL_LINK_RE, u => { const n = flNum(u), d = u.match(/\/history\/(\d{4})(\d{2})(\d{2})\//); return n && n + ':' + (d ? `${d[1]}-${d[2]}-${d[3]}` : ''); }),
+  find: (list, k) => { const [n, d] = k.split(':'); return list.find(x => x.key === k) || (d && list.find(x => x.day === d && [x.num, x.fa, x.st && x.st.iata].includes(n))); },
+  wait: k => `<div class="cev pk fl wait"><div class="cevt"><span class="pkc">${svgI('plane', 12)}</span><b>${esc(k.split(':')[0])}</b></div><div class="pkst">${esc(T('Waiting for the first check'))}</div></div>`,
 });
 // the side panel narrower than two cards of 11rem and their gap (the owner, #3513): its cards and widgets go full width
 function slimSide() {
@@ -9742,7 +9685,7 @@ function connect() {
   ws.onmessage = m => {
     const d = JSON.parse(m.data);
     if (SETONLY && !['init', 'presence', 'names', 'gate', 'refused', 'error', 'version'].includes(d.type)) return;
-    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsBtn(); capsTell(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); pkLoad(); flLoad(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
+    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsBtn(); capsTell(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); PK.load(); FL.load(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
     else if (d.type === 'event') { if (isHuman(d.event.task) && typers[d.event.agent]) { delete typers[d.event.agent]; paintTyping(); } if (!events.length || O(d.event) > O(events[events.length - 1])) add(d.event); }
     else if (d.type === 'pong') { pongGot(d.t); }
     else if (d.type === 'allow_all') { ALLOW_ALL = d.names || []; }
@@ -9782,8 +9725,8 @@ function connect() {
     else if (d.type === 'pins') { if (d.first != null) { first = d.first; $('#older').hidden = oldestId() <= first; } setPins(d.pins); }   // a pin older than this person came: the page may load up to it (#3584)
     else if (d.type === 'cal') calLoad();
     else if (d.type === 'survey') svLoad();
-    else if (d.type === 'parcels') pkLoad();
-    else if (d.type === 'flights') flLoad();
+    else if (d.type === 'parcels') PK.load();
+    else if (d.type === 'flights') FL.load();
     else if (d.type === 'cap') capsGot(d);
     else if (d.type === 'captr') capsTrGot(d);
     else if (d.type === 'cctr') { cctr[d.id] = { ...cctr[d.id], [d.lang]: d.text }; const e = events.find(x => x.id === d.id), m = e && evs.querySelector(`.ev[data-id="${d.id}"] .msg`), v = m && m.querySelector('.vtx'); if (v) { const stick = atBottom(); m.querySelectorAll('.cctr').forEach(x => x.remove()); v.insertAdjacentHTML('afterend', ccTrHtml(e)); if (stick) toBottom(); } }

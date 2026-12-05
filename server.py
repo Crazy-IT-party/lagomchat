@@ -1749,8 +1749,8 @@ class Chat:
         if kind == "msg" and not e.get("cc"):
             TGS_WAKE.set()                                       # the sync with Telegram sends it, if the chat has one (#4756)
         if kind == "msg" and "://" in e["text"]:
-            await pk_from_msg(e)                               # a tracking link is a parcel of the widget too (the owner, #21962)
-            await fl_from_msg(e)                               # a flight's link is a flight of its widget (the owner, #4842)
+            for tr in (PARCELS, FLIGHTS):                      # a tracking link is a parcel of the widget too (the owner, #21962), a flight's a flight (#4842)
+                await tr.from_msg(e)
         if kind == "msg" and a["task"] not in self.agents:
             self.agent_run, self.agent_paused = 0, False         # a person spoke: the agents' count starts again (#2285)
         if kind == "msg" and a["task"] == "user":
@@ -7750,8 +7750,8 @@ async def feat_watch() -> None:
     if _FEAT["told"] is not None and off != _FEAT["told"]:
         for t in ("cal", "survey", "parcels", "flights"):
             await chat.watch_all({"type": t})
-        _PK_KICK.set()
-        _FL_KICK.set()
+        PARCELS.kick.set()
+        FLIGHTS.kick.set()
     _FEAT["told"] = off
 
 
@@ -7974,342 +7974,321 @@ async def api_surveys(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "surveys": _sv_out(v)})
 
 
-PK_MAX, PK_MAX_MINE = 100, 30           # parcels at most; of one person who is not the owner
-PK_EVERY, PK_AGAIN = 2 * 3600, 60       # a parcel on its way is looked up every 2 hours; the refresh button at most once a minute
-PK_KEEP = 30 * 86400                    # a delivered one stays a month, then goes by itself
-parcels_mod.PROFILE = DATA / "parcels-chrome"
-_PK_KICK = asyncio.Event()
+class Tracker:
+    """the parcels and the flights (the owner, #4870): one list of a chat, kept in <DATA>/<kind>.json, each thing looked up one at a
+    time by its own module - a new one or one asked for at once, the others when `every` says - a change is a line in the chat for the
+    one who added it, a thing that is over goes by itself. The widget's API and the cards a message's links make are the same for both;
+    a subclass says what a thing is, how it is added, looked up and told"""
+    kind = ""                                       # "parcels" / "flights": the list of the chat, its file, the feature, the watchers' type
+    MAX, MAX_MINE, AGAIN = 100, 30, 60              # at most; of one person who is not the owner; the refresh button at most once a minute
+    PAUSE = 2                                       # between two lookups: many due at once (after a restart) do not go back to back
+
+    def __init__(self) -> None:
+        self.kick = asyncio.Event()
+
+    @property
+    def items(self) -> list[dict]:
+        return getattr(chat, self.kind)
+
+    def full(self, task: str, owner: bool) -> bool:
+        return len(self.items) >= self.MAX or (not owner and sum(1 for x in self.items if x["by_task"] == task) >= self.MAX_MINE)
+
+    def save(self) -> None:
+        f = getattr(chat, self.kind + "_file")
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps([{k: y for k, y in x.items() if k != "busy"} for x in self.items], ensure_ascii=False))
+        tmp.replace(f)
+
+    async def changed(self) -> None:
+        self.save()
+        self.kick.set()
+        await chat.watch_all({"type": self.kind})
+
+    def out(self, v: dict) -> list[dict]:
+        """the list as this viewer sees it: the owner and the one who added a thing may take it off"""
+        return [{**self.view(x), "mine": v["role"] == "owner" or x["by_task"] == v.get("task")} for x in sorted(self.items, key=self.order)]
+
+    # what a subclass says
+    def order(self, x: dict): ...
+    def view(self, x: dict) -> dict: ...
+    def name(self, x: dict) -> str: ...                                  # for the server's log
+    def add(self, q: dict, v: dict, now: float) -> dict | str: ...      # a new thing from the widget's form, or the error
+    def from_text(self, e: dict) -> list[dict]: ...                     # the new things a message's links name
+    def every(self, x: dict, now: float) -> float: ...                  # how long it waits for its next look
+    def gone(self, x: dict, now: float) -> bool: ...                    # over: it goes
+    def track(self, x: dict): ...                                       # the lookup (a coroutine): its state, or {err}
+    async def took(self, x: dict, r: dict) -> None: ...                 # its answer kept, a change told
+
+    async def api(self, req: web.Request) -> web.Response:
+        """GET: the list. POST {op: add, ...}: see `add`; {op: del, id}: by the one who added it or the owner; {op: check, id}: looked up again now"""
+        v = await need_viewer(req)
+        if r := feat_shut(self.kind, req, {self.kind: []}):
+            return r
+        if req.method == "GET":
+            return web.json_response({"ok": True, self.kind: self.out(v)}, headers={"Cache-Control": "no-store"})
+        if not _same_page(req) or not v.get("task"):
+            raise web.HTTPForbidden()
+        try:
+            q = await req.json()
+            assert isinstance(q, dict)
+        except Exception:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        op_, now = q.get("op"), time.time()
+        x = next((x for x in self.items if x["id"] == q.get("id")), None)
+        if op_ == "add":
+            x = self.add(q, v, now)
+            if isinstance(x, str):
+                return web.json_response({"ok": False, "error": x}, status=400 if x == "bad_request" else 200)
+            if self.full(v["task"], v["role"] == "owner"):
+                return web.json_response({"ok": False, "error": f"Too many {self.kind}"})
+            self.items.append(x)
+        elif op_ == "del" and x:
+            if not (v["role"] == "owner" or x["by_task"] == v["task"]):
+                return web.json_response({"ok": False, "error": "not_yours"}, status=403)
+            self.items.remove(x)
+        elif op_ == "check" and x:
+            if now - x.get("asked", 0) < self.AGAIN:
+                return web.json_response({"ok": True, self.kind: self.out(v)})
+            x["asked"] = round(now)
+            if not (x.get("st") or {}).get("done"):          # first in the queue (one that is over stays as it is: else it would go at once)
+                x["checked"] = 0
+        else:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        print(f"[{self.kind}] {v.get('name')}: {op_} {self.name(x)}", flush=True)
+        await self.changed()
+        return web.json_response({"ok": True, self.kind: self.out(v)})
+
+    async def from_msg(self, e: dict) -> None:
+        """the things a message names by their links go into the widget, as the poster's: the page shows each one's card under the message"""
+        if self.kind in feat_off() or e.get("spoiler"):      # a spoiler's link: no card that shows it to all (#4798)
+            return
+        new = False
+        for x in self.from_text(e)[:5]:
+            if self.full(e["task"], e["task"] == USER["task"]):
+                break
+            self.items.append(x)
+            print(f"[{self.kind}] {e['agent']}: #{e['id']} {self.name(x)}", flush=True)
+            new = True
+        if new:
+            await self.changed()
+
+    async def loop(self) -> None:
+        while True:
+            try:
+                now = time.time()
+                on = self.kind not in feat_off()            # off in this chat: nothing is looked up till it is on again
+                for x in [x for x in self.items if on and self.gone(x, now)]:
+                    self.items.remove(x)
+                    self.save()
+                    await chat.watch_all({"type": self.kind})
+                due = sorted((x for x in self.items if on and now - x.get("checked", 0) > self.every(x, now)), key=lambda x: x.get("checked", 0))
+                if due:
+                    x = due[0]
+                    x["busy"] = True
+                    await chat.watch_all({"type": self.kind})
+                    r = await self.looked_up(self.track(x))
+                    x.pop("busy", None)
+                    if x in self.items:
+                        x["checked"] = round(time.time())
+                        if r.get("err"):
+                            x["err"] = r["err"]
+                        await self.took(x, r)
+                        print(f"[{self.kind}] {self.name(x)}: {r.get('status') or r.get('err')}", flush=True)
+                        self.save()
+                    await chat.watch_all({"type": self.kind})
+                    await asyncio.sleep(self.PAUSE)
+                    continue
+            except Exception as x:
+                print(f"[{self.kind}] {x!r}", flush=True)
+            self.kick.clear()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.kick.wait(), 60)
+
+    async def looked_up(self, coro) -> dict:
+        """the tracker's answer, or {err}: a page it could not read is that one's error, not the end of the loop for all the others
+        (the busy mark stays, nothing is checked again, the same one first every minute)"""
+        try:
+            return await coro
+        except Exception as x:
+            print(f"[{self.kind}] {x!r}", flush=True)
+            return {"err": f"{type(x).__name__}: {x}"[:200]}
 
 
-def _pk_out(v: dict) -> list[dict]:
-    """the parcels as this viewer sees them, the newest first: the owner and the one who added one may take it off"""
-    return [{**{k: p.get(k) for k in ("id", "num", "carrier", "label", "by_name", "made", "checked", "st", "err", "busy")},
-             "name": parcels_mod.NAMES.get(p["carrier"], p["carrier"]), "url": parcels_mod.url(p["carrier"], p["num"]),
-             "mine": v["role"] == "owner" or p["by_task"] == v.get("task")}
-            for p in sorted(chat.parcels, key=lambda p: -p["made"])]
+def _label(q: dict) -> str:
+    return re.sub(r"\s+", " ", str(q.get("label") or "")).strip()[:80]
 
 
-def _pk_save() -> None:
-    tmp = chat.parcels_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps([{k: x for k, x in p.items() if k != "busy"} for p in chat.parcels], ensure_ascii=False))
-    tmp.replace(chat.parcels_file)
+class Parcels(Tracker):
+    """the parcels widget (the owner, #21947): a tracking number of UPS, USPS, FedEx or DHL (or a link of its tracking page), looked up
+    in one Chrome every two hours till it is delivered; a delivered one stays a month. A link in a message is a parcel too (#21962)"""
+    kind = "parcels"
+    EVERY, KEEP = 2 * 3600, 30 * 86400
 
+    def order(self, p):
+        return -p["made"]
 
-async def api_parcels(req: web.Request) -> web.Response:
-    """the parcels widget (the owner, #21947). GET: the parcels. POST {op: add, num, carrier, label}: a tracking number of UPS, USPS,
-    FedEx or DHL (or a link of its tracking page), the carrier guessed by the number's form when not given; {op: del, id}: by the one who
-    added it or the owner; {op: check, id}: looked up again now"""
-    v = await need_viewer(req)
-    if r := feat_shut("parcels", req, {"parcels": []}):
-        return r
-    if req.method == "GET":
-        return web.json_response({"ok": True, "parcels": _pk_out(v)}, headers={"Cache-Control": "no-store"})
-    if not _same_page(req) or not v.get("task"):
-        raise web.HTTPForbidden()
-    try:
-        q = await req.json()
-        assert isinstance(q, dict)
-    except Exception:
-        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-    op_, now = q.get("op"), time.time()
-    pk = next((p for p in chat.parcels if p["id"] == q.get("id")), None)
-    if op_ == "add":
+    def view(self, p):
+        return {**{k: p.get(k) for k in ("id", "num", "carrier", "label", "by_name", "made", "checked", "st", "err", "busy")},
+                "name": parcels_mod.NAMES.get(p["carrier"], p["carrier"]), "url": parcels_mod.url(p["carrier"], p["num"])}
+
+    def name(self, p):
+        return f"{p['carrier']} {p['num']}"
+
+    def has(self, num: str, carrier: str) -> bool:
+        return any(p["num"] == num and p["carrier"] == carrier for p in self.items)
+
+    @staticmethod
+    def new(num: str, carrier: str, label: str, task: str, name: str, made: float) -> dict:
+        return {"id": secrets.token_hex(6), "num": num, "carrier": carrier, "label": label, "by_task": task, "by_name": name,
+                "made": round(made), "checked": 0, "st": None, "err": ""}
+
+    def add(self, q, v, now):
+        """{num, carrier, label}: the carrier guessed by the number's form when not given"""
         num = parcels_mod.clean(q.get("num"))
         carrier = q.get("carrier") if q.get("carrier") in parcels_mod.CARRIERS else parcels_mod.guess(num)
         if not parcels_mod.NUM.fullmatch(num):
-            return web.json_response({"ok": False, "error": "Not a tracking number"})
+            return "Not a tracking number"
         if not carrier:
-            return web.json_response({"ok": False, "error": "Pick the carrier: the number may be any of them"})
-        if any(p["num"] == num and p["carrier"] == carrier for p in chat.parcels):
-            return web.json_response({"ok": False, "error": "This parcel is in the list already"})
-        if len(chat.parcels) >= PK_MAX or (v["role"] != "owner" and sum(1 for p in chat.parcels if p["by_task"] == v["task"]) >= PK_MAX_MINE):
-            return web.json_response({"ok": False, "error": "Too many parcels"})
-        pk = {"id": secrets.token_hex(6), "num": num, "carrier": carrier, "label": re.sub(r"\s+", " ", str(q.get("label") or "")).strip()[:80],
-              "by_task": v["task"], "by_name": _cal_me(v), "made": round(now), "checked": 0, "st": None, "err": ""}
-        chat.parcels.append(pk)
-    elif op_ == "del" and pk:
-        if not (v["role"] == "owner" or pk["by_task"] == v["task"]):
-            return web.json_response({"ok": False, "error": "not_yours"}, status=403)
-        chat.parcels.remove(pk)
-    elif op_ == "check" and pk:
-        if now - pk.get("asked", 0) < PK_AGAIN:
-            return web.json_response({"ok": True, "parcels": _pk_out(v)})
-        pk["asked"], pk["checked"] = round(now), 0
-    else:
-        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-    _pk_save()
-    print(f"[parcels] {v.get('name')}: {op_} {pk['carrier']} {pk['num']}", flush=True)
-    _PK_KICK.set()
-    await chat.watch_all({"type": "parcels"})
-    return web.json_response({"ok": True, "parcels": _pk_out(v)})
+            return "Pick the carrier: the number may be any of them"
+        if self.has(num, carrier):
+            return "This parcel is in the list already"
+        return self.new(num, carrier, _label(q), v["task"], _cal_me(v), now)
+
+    def from_text(self, e):
+        out = []
+        for carrier, num in parcels_mod.links(e["text"]):
+            if not self.has(num, carrier) and not any(p["num"] == num and p["carrier"] == carrier for p in out):
+                out.append(self.new(num, carrier, "", e["task"], e["agent"], e["ts"]))
+        return out
+
+    def every(self, p, now):
+        return float("inf") if (p.get("st") or {}).get("done") else self.EVERY
+
+    def gone(self, p, now):
+        return bool((p.get("st") or {}).get("done")) and now - p.get("checked", 0) > self.KEEP
+
+    def track(self, p):
+        return parcels_mod.track(p["carrier"], p["num"])
+
+    async def took(self, p, r):
+        if r.get("err"):
+            return
+        old = (p.get("st") or {}).get("status")
+        p["st"], p["err"] = r, ""
+        if old and old != r["status"]:
+            await chat.post("remind", {"name": p["by_name"], "task": p["by_task"]}, f'{p["label"] or p["num"]}: {r["status"]}',
+                            to=[p["by_name"]], pk={"id": p["id"], "label": p["label"] or p["num"], "status": r["status"]})
 
 
-async def pk_from_msg(e: dict) -> None:
-    """the parcels a message names by their carriers' tracking links go into the widget, as the poster's: the page shows each one's
-    card under the message (the owner, #21962)"""
-    if "parcels" in feat_off() or e.get("spoiler"):      # a spoiler's link: no card that shows it to all (#4798)
-        return
-    new = False
-    for carrier, num in parcels_mod.links(e["text"])[:5]:
-        mine = sum(1 for p in chat.parcels if p["by_task"] == e["task"])
-        if any(p["num"] == num and p["carrier"] == carrier for p in chat.parcels) or len(chat.parcels) >= PK_MAX or (e["task"] != "user" and mine >= PK_MAX_MINE):
-            continue
-        chat.parcels.append({"id": secrets.token_hex(6), "num": num, "carrier": carrier, "label": "", "by_task": e["task"], "by_name": e["agent"],
-                             "made": round(e["ts"]), "checked": 0, "st": None, "err": ""})
-        print(f"[parcels] {e['agent']}: #{e['id']} {carrier} {num}", flush=True)
-        new = True
-    if new:
-        _pk_save()
-        _PK_KICK.set()
-        await chat.watch_all({"type": "parcels"})
+class Flights(Tracker):
+    """the flights widget (the owner, #4842): a flight number (or its FlightAware / Flightradar24 link) and its day, the origin's, looked
+    up on FlightAware by flights.py - more often as the flight comes near, every few minutes from three hours before it till it is in;
+    a change of its state, its gate or its delay is a line for the one who added it. Gone three days after it is in (or cancelled)"""
+    kind = "flights"
+    KEEP = 3 * 86400
 
-
-async def _looked_up(what: str, coro) -> dict:
-    """a tracker's answer, or {err}: a page it could not read is that one's error, not the end of the loop for all the others
-    (the busy mark stays, nothing is checked again, the same one first every minute)"""
-    try:
-        return await coro
-    except Exception as x:
-        print(f"[{what}] {x!r}", flush=True)
-        return {"err": f"{type(x).__name__}: {x}"[:200]}
-
-
-async def parcels_loop() -> None:
-    """the parcels on their way are looked up one at a time (one Chrome): a new one or one asked for at once, the others every
-    PK_EVERY. A status that changed is a line in the chat for the one who added the parcel; a delivered one is not looked up again"""
-    while True:
-        try:
-            now = time.time()
-            on = "parcels" not in feat_off()            # off in this chat: nothing is looked up till it is on again
-            for p in [p for p in chat.parcels if on and p.get("st") and p["st"].get("done") and now - p.get("checked", 0) > PK_KEEP]:
-                chat.parcels.remove(p)
-                _pk_save()
-                await chat.watch_all({"type": "parcels"})
-            due = sorted((p for p in chat.parcels if on and not (p.get("st") or {}).get("done") and now - p.get("checked", 0) > PK_EVERY),
-                         key=lambda p: p.get("checked", 0))
-            if due:
-                p = due[0]
-                p["busy"] = True
-                await chat.watch_all({"type": "parcels"})
-                r = await _looked_up("parcels", parcels_mod.track(p["carrier"], p["num"]))
-                p.pop("busy", None)
-                if p in chat.parcels:
-                    p["checked"] = round(time.time())
-                    if r.get("err"):
-                        p["err"] = r["err"]
-                    else:
-                        old = (p.get("st") or {}).get("status")
-                        p["st"], p["err"] = r, ""
-                        if old and old != r["status"]:
-                            await chat.post("remind", {"name": p["by_name"], "task": p["by_task"]}, f'{p["label"] or p["num"]}: {r["status"]}',
-                                            to=[p["by_name"]], pk={"id": p["id"], "label": p["label"] or p["num"], "status": r["status"]})
-                    print(f"[parcels] {p['carrier']} {p['num']}: {r.get('status') or r.get('err')}", flush=True)
-                    _pk_save()
-                await chat.watch_all({"type": "parcels"})
-                continue
-        except Exception as x:
-            print(f"[parcels] {x!r}", flush=True)
-        _PK_KICK.clear()
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(_PK_KICK.wait(), 60)
-
-
-# the flights (the owner, #4842), the parcels' twin: a flight number and its day, looked up on FlightAware by flights.py - more often
-# as the flight comes near, every few minutes from three hours before it till it is in; a change of its state, its gate or its delay
-# is a line in the chat for the one who added it. Gone three days after it is in (or cancelled)
-FL_MAX, FL_MAX_MINE = 100, 30           # flights at most; of one person who is not the owner
-FL_AGAIN, FL_KEEP = 60, 3 * 86400       # the refresh button at most once a minute; a flight that is over stays three days
-_FL_KICK = asyncio.Event()
-
-
-def _fl_every(f: dict, now: float) -> float:
-    """how long a flight waits for its next look"""
-    st = f.get("st") or {}
-    if f.get("later") or not st:
-        return 6 * 3600 if f.get("later") else 3600 if f.get("err") else 0
-    if st.get("done"):
-        return float("inf")
-    if st.get("phase") in ("taxi", "air", "landed"):
-        return 300
-    dep = flights_mod._best(st.get("dep") or {}) or flights_mod._best(st.get("off") or {}) or 0
-    return 300 if dep - now < 3 * 3600 else 1800 if dep - now < 24 * 3600 else 3 * 3600
-
-
-def _fl_out(v: dict) -> list[dict]:
-    """the flights as this viewer sees them, the soonest first: the owner and the one who added one may take it off"""
-    def when(f):
+    def order(self, f):
         st = f.get("st") or {}
         return (bool(st.get("done")), f.get("day") or "9999", flights_mod._best(st.get("dep") or {}) or 0, f["made"])
-    return [{**{k: f.get(k) for k in ("id", "num", "fa", "day", "key", "label", "by_name", "made", "checked", "st", "err", "later", "busy")},
-             "url": (f.get("st") or {}).get("link") or flights_mod.url(f.get("fa") or f["num"]), "mine": v["role"] == "owner" or f["by_task"] == v.get("task")}
-            for f in sorted(chat.flights, key=when)]
 
+    def view(self, f):
+        return {**{k: f.get(k) for k in ("id", "num", "fa", "day", "key", "label", "by_name", "made", "checked", "st", "err", "later", "busy")},
+                "url": (f.get("st") or {}).get("link") or flights_mod.url(f.get("fa") or f["num"])}
 
-def _fl_save() -> None:
-    tmp = chat.flights_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps([{k: x for k, x in f.items() if k != "busy"} for f in chat.flights], ensure_ascii=False))
-    tmp.replace(chat.flights_file)
+    def name(self, f):
+        return f"{f['num']} {f['day']}"
 
+    @staticmethod
+    def new(num: str, day: str, label: str, task: str, name: str, made: float) -> dict:
+        return {"id": secrets.token_hex(6), "num": num, "day": day, "label": label, "by_task": task, "by_name": name, "made": round(made),
+                "checked": 0, "st": None, "err": "", "fa": "", "key": f"{num}:{day}"}
 
-def _fl_new(num: str, day: str, label: str, task: str, name: str, made: float) -> dict:
-    return {"id": secrets.token_hex(6), "num": num, "day": day, "label": label, "by_task": task, "by_name": name, "made": round(made),
-            "checked": 0, "st": None, "err": "", "fa": "", "key": f"{num}:{day}"}
+    @staticmethod
+    def day_at(day: str) -> float:
+        """the day's noon, as a time; 0 for no day or one that is not a date (2026-99-99)"""
+        try:
+            return time.mktime(time.strptime(day + " 12", "%Y-%m-%d %H")) if flights_mod.DAY.fullmatch(day or "") else 0
+        except (ValueError, OverflowError):
+            return 0
 
+    def has(self, num: str, day: str, more: list[dict] = ()) -> bool:
+        """the flight is in the list: by its day, or as it was asked for (a number without a day gets the day of the flight found). By
+        either of its numbers: the airline's IATA code or the ICAO one FlightAware uses (BA117 is BAW117)"""
+        return any(f.get("key") == f"{num}:{day}" or day and f["day"] == day and num in (f["num"], f.get("fa"), (f.get("st") or {}).get("iata"))
+                   for f in [*self.items, *more])
 
-def _fl_day(day: str) -> float:
-    """the day's noon, UTC, as a time; 0 for no day or one that is not a date (2026-99-99)"""
-    try:
-        return time.mktime(time.strptime(day + " 12", "%Y-%m-%d %H")) if flights_mod.DAY.fullmatch(day or "") else 0
-    except (ValueError, OverflowError):
-        return 0
-
-
-def _fl_day_ok(day: str, now: float) -> bool:
-    """a real date, from ten days back (the page's schedule) to a year ahead: no flight that waits for ever"""
-    t = _fl_day(day)
-    return bool(t) and now - 10 * 86400 < t < now + 366 * 86400
-
-
-def _fl_gone(f: dict, now: float) -> bool:
-    """a flight that is over: in three days after it is in or cancelled; one never found, or whose day passed without its end
-    being seen, three days after that day (else it would be looked up for ever)"""
-    st = f.get("st") or {}
-    if st.get("done"):
-        return now - f.get("checked", 0) > FL_KEEP
-    t = _fl_day(f.get("day") or "")
-    return now - (t or f["made"]) > FL_KEEP + 86400 if t or not st else False
-
-
-def _fl_has(num: str, day: str) -> bool:
-    """the flight is in the list: by its day, or as it was asked for (a number without a day gets the day of the flight found). By
-    either of its numbers: the airline's IATA code or the ICAO one FlightAware uses (BA117 is BAW117)"""
-    return any(f.get("key") == f"{num}:{day}" or day and f["day"] == day and num in (f["num"], f.get("fa"), (f.get("st") or {}).get("iata"))
-               for f in chat.flights)
-
-
-async def api_flights(req: web.Request) -> web.Response:
-    """the flights widget (the owner, #4842). GET: the flights. POST {op: add, num, day: YYYY-MM-DD or '', label}: a flight number (or
-    its FlightAware / Flightradar24 link) on that day, the origin's; no day: the flight its page shows now, flying or next;
-    {op: del, id}: by the one who added it or the owner; {op: check, id}: looked up again now"""
-    v = await need_viewer(req)
-    if r := feat_shut("flights", req, {"flights": []}):
-        return r
-    if req.method == "GET":
-        return web.json_response({"ok": True, "flights": _fl_out(v)}, headers={"Cache-Control": "no-store"})
-    if not _same_page(req) or not v.get("task"):
-        raise web.HTTPForbidden()
-    try:
-        q = await req.json()
-        assert isinstance(q, dict)
-    except Exception:
-        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-    op_, now = q.get("op"), time.time()
-    fl = next((f for f in chat.flights if f["id"] == q.get("id")), None)
-    if op_ == "add":
+    def add(self, q, v, now):
+        """{num, day: YYYY-MM-DD or '', label}: no day - the flight its page shows now, flying or next. A day: a real date, from ten days
+        back (the page's schedule) to a year ahead, no flight that waits for ever"""
         num, day = flights_mod.clean(q.get("num")), str(q.get("day") or "")
         if not num:
-            return web.json_response({"ok": False, "error": "Not a flight number"})
-        if day and not _fl_day_ok(day, now):
-            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-        if _fl_has(num, day):
-            return web.json_response({"ok": False, "error": "This flight is in the list already"})
-        if len(chat.flights) >= FL_MAX or (v["role"] != "owner" and sum(1 for f in chat.flights if f["by_task"] == v["task"]) >= FL_MAX_MINE):
-            return web.json_response({"ok": False, "error": "Too many flights"})
-        fl = _fl_new(num, day, re.sub(r"\s+", " ", str(q.get("label") or "")).strip()[:80], v["task"], _cal_me(v), now)
-        chat.flights.append(fl)
-    elif op_ == "del" and fl:
-        if not (v["role"] == "owner" or fl["by_task"] == v["task"]):
-            return web.json_response({"ok": False, "error": "not_yours"}, status=403)
-        chat.flights.remove(fl)
-    elif op_ == "check" and fl:
-        if now - fl.get("asked", 0) < FL_AGAIN:
-            return web.json_response({"ok": True, "flights": _fl_out(v)})
-        fl["asked"] = round(now)
-        if not (fl.get("st") or {}).get("done"):              # first in the queue, as a parcel's refresh (one that is over: as it is)
-            fl["checked"] = 0
-    else:
-        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-    _fl_save()
-    print(f"[flights] {v.get('name')}: {op_} {fl['num']} {fl['day']}", flush=True)
-    _FL_KICK.set()
-    await chat.watch_all({"type": "flights"})
-    return web.json_response({"ok": True, "flights": _fl_out(v)})
+            return "Not a flight number"
+        if day and not now - 10 * 86400 < self.day_at(day) < now + 366 * 86400:
+            return "bad_request"
+        if self.has(num, day):
+            return "This flight is in the list already"
+        return self.new(num, day, _label(q), v["task"], _cal_me(v), now)
 
+    def from_text(self, e):
+        out = []
+        for num, day in flights_mod.links(e["text"]):
+            if not self.has(num, day, out):
+                out.append(self.new(num, day, "", e["task"], e["agent"], e["ts"]))
+        return out
 
-async def fl_from_msg(e: dict) -> None:
-    """the flights a message names by their FlightAware / Flightradar24 links go into the widget, as the poster's: the page shows each
-    one's card under the message"""
-    if "flights" in feat_off() or e.get("spoiler"):      # a spoiler's link: no card that shows it to all (#4798)
-        return
-    new = False
-    for num, day in flights_mod.links(e["text"])[:5]:
-        mine = sum(1 for f in chat.flights if f["by_task"] == e["task"])
-        if _fl_has(num, day) or len(chat.flights) >= FL_MAX or (e["task"] != "user" and mine >= FL_MAX_MINE):
-            continue
-        chat.flights.append(_fl_new(num, day, "", e["task"], e["agent"], e["ts"]))
-        print(f"[flights] {e['agent']}: #{e['id']} {num} {day}", flush=True)
-        new = True
-    if new:
-        _fl_save()
-        _FL_KICK.set()
-        await chat.watch_all({"type": "flights"})
+    def every(self, f, now):
+        st = f.get("st") or {}
+        if f.get("later") or not st:
+            return 6 * 3600 if f.get("later") else 3600 if f.get("err") else 0
+        if st.get("done"):
+            return float("inf")
+        if st.get("phase") in ("taxi", "air", "landed"):
+            return 300
+        dep = flights_mod._best(st.get("dep") or {}) or flights_mod._best(st.get("off") or {}) or 0
+        return 300 if dep - now < 3 * 3600 else 1800 if dep - now < 24 * 3600 else 3 * 3600
 
+    def gone(self, f, now):
+        """in three days after it is in or cancelled; one never found, or whose day passed without its end being seen, three days
+        after that day (else it would be looked up for ever)"""
+        st = f.get("st") or {}
+        if st.get("done"):
+            return now - f.get("checked", 0) > self.KEEP
+        t = self.day_at(f.get("day") or "")
+        return now - (t or f["made"]) > self.KEEP + 86400 if t or not st else False
 
-def _fl_news(old: dict, st: dict) -> dict:
-    """what changed in a flight that its adder is told of - its state, its gate of departure, its delay (by a quarter of an hour) -
-    as the page puts it in its language: {phase, late, gate}, gate alone when only the gate moved; {} for nothing"""
-    if not old:
+    def track(self, f):
+        return flights_mod.track(f["num"], f["day"], f.get("fa") or "")
+
+    @staticmethod
+    def news(old: dict, st: dict) -> dict:
+        """what changed in a flight that its adder is told of - its state, its gate of departure, its delay (by a quarter of an hour) -
+        as the page puts it in its language: {phase, late, gate}, gate alone when only the gate moved; {} for nothing"""
+        if not old:
+            return {}
+        gate = (st.get("from") or {}).get("gate") or "" if st.get("phase") == "sched" else ""
+        if old.get("phase") != st.get("phase") or old.get("late", 0) // 15 != st.get("late", 0) // 15:
+            return {"phase": st.get("phase"), "late": st.get("late", 0), "gate": gate}
+        if gate and gate != (old.get("from") or {}).get("gate"):
+            return {"gate": gate}
         return {}
-    gate = (st.get("from") or {}).get("gate") or "" if st.get("phase") == "sched" else ""
-    if old.get("phase") != st.get("phase") or old.get("late", 0) // 15 != st.get("late", 0) // 15:
-        return {"phase": st.get("phase"), "late": st.get("late", 0), "gate": gate}
-    if gate and gate != (old.get("from") or {}).get("gate"):
-        return {"gate": gate}
-    return {}
+
+    async def took(self, f, r):
+        f["later"] = bool(r.get("later"))
+        if r.get("fa"):
+            f["fa"] = r["fa"]
+        if r.get("err"):
+            return
+        old, f["st"], f["err"] = f.get("st") or {}, r, ""
+        f["day"] = f["day"] or r.get("day") or ""
+        if news := self.news(old, r):
+            what = f'{f["label"] or f["num"]} {r["from"]["code"]}-{r["to"]["code"]}'
+            told = ", ".join(x for x in (r["status"] if "phase" in news else "", f'gate {news["gate"]}' if news.get("gate") else "") if x)
+            await chat.post("remind", {"name": f["by_name"], "task": f["by_task"]}, f"{what}: {told}",
+                            to=[f["by_name"]], fl={"id": f["id"], "label": what, **news})
 
 
-async def flights_loop() -> None:
-    """the flights are looked up one at a time: a new one or one asked for at once, the others as _fl_every says"""
-    while True:
-        try:
-            now = time.time()
-            on = "flights" not in feat_off()            # off in this chat: nothing is looked up till it is on again
-            for f in [f for f in chat.flights if on and _fl_gone(f, now)]:
-                chat.flights.remove(f)
-                _fl_save()
-                await chat.watch_all({"type": "flights"})
-            due = sorted((f for f in chat.flights if on and now - f.get("checked", 0) > _fl_every(f, now)),
-                         key=lambda f: f.get("checked", 0))
-            if due:
-                f = due[0]
-                f["busy"] = True
-                await chat.watch_all({"type": "flights"})
-                r = await _looked_up("flights", flights_mod.track(f["num"], f["day"], f.get("fa") or ""))
-                f.pop("busy", None)
-                if f in chat.flights:
-                    f["checked"], f["later"] = round(time.time()), bool(r.get("later"))
-                    if r.get("fa"):
-                        f["fa"] = r["fa"]
-                    if r.get("err"):
-                        f["err"] = r["err"]
-                    else:
-                        old, f["st"], f["err"] = f.get("st") or {}, r, ""
-                        f["day"] = f["day"] or r.get("day") or ""
-                        if news := _fl_news(old, r):
-                            what = f'{f["label"] or f["num"]} {r["from"]["code"]}-{r["to"]["code"]}'
-                            told = ", ".join(x for x in (r["status"] if "phase" in news else "", f'gate {news["gate"]}' if news.get("gate") else "") if x)
-                            await chat.post("remind", {"name": f["by_name"], "task": f["by_task"]}, f"{what}: {told}",
-                                            to=[f["by_name"]], fl={"id": f["id"], "label": what, **news})
-                    print(f"[flights] {f['num']} {f['day']}: {r.get('status') or r.get('err')}", flush=True)
-                    _fl_save()
-                await chat.watch_all({"type": "flights"})
-                await asyncio.sleep(2)                          # many due at once (after a restart): not back to back at FlightAware
-                continue
-        except Exception as x:
-            print(f"[flights] {x!r}", flush=True)
-        _FL_KICK.clear()
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(_FL_KICK.wait(), 60)
+parcels_mod.PROFILE = DATA / "parcels-chrome"
+PARCELS, FLIGHTS = Parcels(), Flights()
 
 
 async def cal_loop() -> None:
@@ -8460,8 +8439,10 @@ async def api_search(req: web.Request):
     kind, topic, pic = req.query.get("kind", ""), req.query.get("topic", ""), req.query.get("pic", "")
     kind, topic, pic = kind if kind in talks_mod.KINDS else "", topic if topic in talks_mod.TOPICS else "", pic if pic in PIC_KINDS else ""
 
+    spo = {e["id"] for e in chat.events if e.get("spoiler")}     # a spoiler is never found (the owner, #4870): not even that it has the words
+
     def wanted(i: int) -> bool:
-        return ((not kind or chat.talks.kind.get(i) == kind) and (not topic or chat.talks.topic.get(i) == topic)
+        return i not in spo and ((not kind or chat.talks.kind.get(i) == kind) and (not topic or chat.talks.topic.get(i) == topic)
                 and (not pic or any((chat.img.get(p) or {}).get("kind") == pic for p in chat.pics.get(i, ()))))
 
     lists = {"kinds": talks_mod.KINDS, "topics": talks_mod.TOPICS, "pkinds": PIC_KINDS, "classified": len(chat.talks.kind)}
@@ -8470,12 +8451,12 @@ async def api_search(req: web.Request):
         # messages and talks, the newest first
         counts = {"kinds": {}, "topics": {}, "pkinds": {}}
         for i, k in chat.talks.kind.items():
-            if i >= start and i not in chat.deleted:
+            if i >= start and i not in chat.deleted and i not in spo:
                 counts["kinds"][k] = counts["kinds"].get(k, 0) + 1
                 t = chat.talks.topic.get(i, "other")
                 counts["topics"][t] = counts["topics"].get(t, 0) + 1
         for i, ps in chat.pics.items():
-            if i >= start and i not in chat.deleted:
+            if i >= start and i not in chat.deleted and i not in spo:
                 for k in {(chat.img.get(p) or {}).get("kind") for p in ps} - {None}:
                     counts["pkinds"][k] = counts["pkinds"].get(k, 0) + 1
         out, found, total = [], [], 0
@@ -8532,7 +8513,7 @@ async def api_search(req: web.Request):
     qlow = q.lower()
     byid = {e["id"]: e for e in chat.events}
     for e in chat.events:                                    # the words as they stand: a name, a number, a path
-        if e["id"] < start or e["kind"] != "msg" or e["id"] in chat.deleted:
+        if e["id"] < start or e["kind"] != "msg" or e["id"] in chat.deleted or e["id"] in spo:
             continue
         low = (e["text"] or "").lower() + " " + e["agent"].lower()
         pic = chat.pic_text.get(e["id"])
@@ -9583,7 +9564,8 @@ async def vec_loop() -> None:
     while True:
         try:
             todo = [(e["id"], f"{e['agent']}: {e['text']}") for e in chat.events
-                    if e["kind"] == "msg" and e["id"] not in chat.vec.have and (e["text"] or "").strip() and e["id"] not in chat.deleted]
+                    if e["kind"] == "msg" and e["id"] not in chat.vec.have and (e["text"] or "").strip() and e["id"] not in chat.deleted
+                    and not e.get("spoiler")]                          # a spoiler stays out of the search (the owner, #4870)
             if todo:
                 await asyncio.to_thread(chat.vec.add, todo[:16])
                 await asyncio.sleep(0.2 if len(todo) > 16 else 3)
@@ -9670,7 +9652,8 @@ async def talk_loop() -> None:
             mark = (chat.next_id, int(now // 600))                     # a new message, or ten minutes on (the last talk closes by time)
             if mark != last:
                 last = mark
-                msgs = [e for e in chat.events if e["kind"] == "msg" and e["id"] not in chat.deleted and (e["text"] or "").strip()]
+                msgs = [e for e in chat.events if e["kind"] == "msg" and e["id"] not in chat.deleted and (e["text"] or "").strip()
+                        and not e.get("spoiler")]                  # a talk's title and summary, shown to all, never tell a spoiler (#4870)
                 todo = [seg for seg, closed in talks_mod.cut(msgs, now)
                         if closed and (chat.talks.by_a.get(seg[0]["id"]) or {}).get("b") != seg[-1]["id"]]
             idx = [(a, talks_mod.Talks.text(r)) for a, r in chat.talks.by_a.items() if a not in chat.tvec.have and r["n"] >= 3 and r["title"]][:16]
@@ -9715,8 +9698,8 @@ async def on_start(app):
     app["remind"] = asyncio.create_task(remind_loop())
     app["sched"] = asyncio.create_task(chat.sched_loop())
     app["cal"] = asyncio.create_task(cal_loop())
-    app["parcels"] = asyncio.create_task(parcels_loop())
-    app["flights"] = asyncio.create_task(flights_loop())
+    app["parcels"] = asyncio.create_task(PARCELS.loop())
+    app["flights"] = asyncio.create_task(FLIGHTS.loop())
     app["owner"] = asyncio.create_task(owner_loop())
     app["prefs"] = asyncio.create_task(prefs_loop())
     app["tgsync"] = asyncio.create_task(tgsync_loop())
@@ -9808,8 +9791,8 @@ def main():
     app.router.add_get("/api/shot/{name}", api_shot)
     app.router.add_get("/api/release", api_release)
     app.router.add_route("*", "/api/calendar", api_calendar)
-    app.router.add_route("*", "/api/parcels", api_parcels)
-    app.router.add_route("*", "/api/flights", api_flights)
+    app.router.add_route("*", "/api/parcels", PARCELS.api)
+    app.router.add_route("*", "/api/flights", FLIGHTS.api)
     app.router.add_route("*", "/api/surveys", api_surveys)
     app.router.add_route("*", "/api/import", api_import)
     app.router.add_get("/api/clocks", api_clocks)
