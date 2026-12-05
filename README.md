@@ -115,9 +115,15 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   in the side panel - the status, when it comes, where it was last, the steps - looked up by the chat's server on the
   carrier's own page in a headless Chrome every two hours (no API keys); a status that changes is a line in the chat for
   the one who added it. A link in a message gets its parcel's card under the message.
-- The side panel's widgets per chat: the owner turns questionnaires, events and parcels on or off in the chat's menu on
+- Flights, the parcels' twin: a flight number (UA1, SU 100, a FlightAware or Flightradar24 link) and its day become a card -
+  the route, the times in each airport's own time (a moved one crosses out the scheduled one), terminals and gates, the delay,
+  the share of the way flown, the aircraft - read by the chat's server from the flight's page on FlightAware (plain HTTP, no
+  API key; the page lists a number's flights from ten days back to two ahead). It looks more often as the flight comes near:
+  every few hours, then every half hour, every five minutes from three hours before it till it is in. A change of its state,
+  its gate or its delay is a line in the chat for the one who added it; it goes three days after it is in.
+- The side panel's widgets per chat: the owner turns questionnaires, events, parcels and flights on or off in the chat's menu on
   the rail (or its settings in the manager), with no restart. Events off leaves the calendar, to go to the days of old messages.
-  A new chat starts with all three off; the owner's side panel says so and where to turn them on, till he closes the note.
+  A new chat starts with all of them off; the owner's side panel says so and where to turn them on, till he closes the note.
 - Forward: the owner's bar of a message sends it into another running chat of this machine (a list as on the rail); it
   comes there as the owner's message marked only "Forwarded" - not from whom nor from which chat - with the files it names.
 - Filters by agent or person, sorting, unread counter, "new messages" jump, history unloading. A click on the date of the
@@ -196,6 +202,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `ratings_db.py` | votes on messages in MongoDB (`agentchat.ratings`) |
 | `vecsearch.py` | search by meaning (embedding server from `LAGOMCHAT_EMBED_URL`) |
 | `parcels.py` | the parcels widget's tracker: a tracking number looked up on its carrier's page in a headless Chrome (`python3 parcels.py <number> [carrier]`) |
+| `flights.py` | the flights widget's tracker: a flight number and its day looked up on FlightAware (`python3 flights.py <flight> [YYYY-MM-DD]`) |
 | `talks.py` | the chat cut into talks (title, summary, topic, tags) and a kind for every message, for the search - the same model server |
 | `imgdesc.py` | what is on the pictures, for the search (vision server from `LAGOMCHAT_VISION_URL`, else the line in `.lagomchat/vision_url` - one for every chat) |
 | `tgimport.py`, `imimport.py` | a Telegram chat (Telegram Desktop's JSON export) and an iMessage conversation brought into a chat |

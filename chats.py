@@ -11,7 +11,7 @@
     chats.py stop <slug> | start <slug>   the LaunchAgent off / on (everything else stays)
     chats.py icon <slug> [--text <1-3 letters>] [--color <#rrggbb>] [--img <png/jpg/webp file> | --noimg] [--bg <#rrggbb | "">]
                                           the chat's round icon on the rail: a monogram in a colour, or a picture
-    chats.py features <slug> [--off <surveys,events,parcels | "">]
+    chats.py features <slug> [--off <surveys,events,parcels,flights | "">]
                                           the side panel's widgets the chat goes without (none named: all on; a new chat: all off); alone: what is off
     chats.py agent-types <slug> [--on <claude,codex,cursor,pi,other>]
                                           the kinds of agent whose hello the chat takes, by what each says it runs in (none:

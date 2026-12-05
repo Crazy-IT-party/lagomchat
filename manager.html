@@ -168,7 +168,7 @@ let S = null;
 // the programs the chat's own agent may run (autoagent.py PROGRAMS, the owner, #4150): '' is Claude Code, as before
 const AGENT_PROGS = [['', 'Claude Code'], ['codex', 'Codex'], ['cursor', 'Cursor'], ['pi', 'pi']];
 // the side panel's widgets a chat may do without (chats.py FEATURES, the owner, #4098): a box each, a box not ticked goes to features_off
-const FEATS = [['surveys', 'Questionnaires'], ['events', 'Events'], ['parcels', 'Parcels']];
+const FEATS = [['surveys', 'Questionnaires'], ['events', 'Events'], ['parcels', 'Parcels'], ['flights', 'Flights']];
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});

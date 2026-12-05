@@ -67,7 +67,7 @@ CONF_FILES = {
 # the files the server reads again by itself when they change: a change of them needs no restart of the chat
 LIVE_FILES = {"features_off", "repos", "agent_types"}
 AGENT_TYPES = ("claude", "codex", "cursor", "pi", "other")   # what an agent's hello may be allowed as (server.py agent_kind)
-FEATURES = ("surveys", "events", "parcels")         # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
+FEATURES = ("surveys", "events", "parcels", "flights")  # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
 # a new chat starts with them all off, the owner's page says where to turn them on (the owner, #4630); a chat of the config with
 # no features_off has them all on, as before
 NEW_CHAT = {"features_off": list(FEATURES)}
