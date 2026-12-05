@@ -29,7 +29,7 @@ def count(word: str, src: str = everything) -> int:
 
 # files: some are found by the tools themselves (a package's manifest, a licence) and are left out
 own = re.compile(r"(^|/)(LICENSE|NOTICE|README\.md|SKILL\.md|package(-lock)?\.json|Cargo\.(toml|lock)|requirements\.txt|\.gitignore"
-                 r"|build\.rs|tauri\.conf\.json|Info\.plist|Contents\.json|project\.yml)$|^sounds/|^desktop/src-tauri/(icons|capabilities)/")
+                 r"|build\.rs|tauri\.conf\.json|Info\.plist|Contents\.json|project\.yml)$|^desktop/src-tauri/(icons|capabilities)/")
 print("== files no other file names")
 for f in files:
     if own.search(f):

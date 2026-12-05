@@ -438,12 +438,6 @@ class Chat:
             self.here: dict = json.loads(self.here_file.read_text())
         except (OSError, ValueError):
             self.here = {}
-        # a person's own join / leave sounds (the owner, 2026-11-04, #1798): task -> {in: hash, out: hash}, the files in sounds/
-        self.sounds_file, self.sounds_dir = DATA / "sounds.json", DATA / "sounds"
-        try:
-            self.sounds: dict = json.loads(self.sounds_file.read_text())
-        except (OSError, ValueError):
-            self.sounds = {}
         # pictures to react with (the owner, 2026-11-05, #228), shared by everybody; one taken off the list stays for the reactions already given
         self.react_imgs_file = DATA / "react_imgs.json"
         try:
@@ -1937,7 +1931,6 @@ class Chat:
                 out[key] = {"name": v["name"], "acct_name": v.get("acct_name", ""), "avatar": v.get("avatar", ""), "role": v["role"],
                             "dname": self.dnames.get(v.get("task") or "", {}).get("name", ""),
                             "strikes": len(self.strikes.get(v.get("id") or "", [])),
-                            **({"snd": self.sounds[v["task"]]} if self.sounds.get(v.get("task") or "") else {}),
                             **({"status": self.statuses[v["task"]]} if self.statuses.get(v.get("task") or "") else {}),
                             **({"id": v["id"]} if with_ids and v["id"] else {}), **({"me": True} if key == mykey else {}),
                             **({"trust": self.trust[key]} if with_ids and key in self.trust else {})}
@@ -5982,7 +5975,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     lo = max(start, evs[0]["id"] if evs else start)
     await ws.send_str(json.dumps({"type": "init", "seen": _seen_here(req, me), "peer": me["peer"], "sps": {str(k): {**{x: v[x] for x in ("uri", "pos", "paused")}, "age": round(time.time() - v["at"], 2)} for k, v in chat.sps.items() if time.time() - v["at"] < 6 * 3600}, "me": {k: me[k] for k in ("role", "name", "id", "task", "avatar", "signed", "enforced", "acct_name")},
                                   "presence": chat.presence(me["role"] == "owner", me),
-                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "sound_presets": SOUND_PRESETS, "stt": bool(eleven_key() or stt_conf()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
+                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
                                   "acks": {str(i): v for i, v in chat.acks.items() if i >= lo},
                                   "trans": {str(i): v for i, v in chat.trans.items() if chat.sees(i, start) and i not in chat.deleted},
                                   "cctr": {str(i): v for i, v in chat.cctr.items() if chat.sees(i, start)}, "cc_tr": TR.ready(),
@@ -6582,9 +6575,9 @@ def settings() -> dict:
 SHARED_PREFS = Path(os.environ.get("LAGOMCHAT_SHARED_PREFS", Path.home() / ".config/agentchat-chats/prefs.json"))
 # (the theme, the panels, the camera and the captions are each chat's own: OWN_KEYS, never shared - audit)
 PREF_KEYS = {"ac_padc", "ac_padw", "ac_lang", "ac_tsz", "ac_tbs", "ac_sbs", "ac_side", "ac_enter", "ac_hidevotes", "ac_hidesys", "ac_hidetr",
-             "ac_joinsnd", "ac_awayafter", "ac_hideviews", "ac_cord", "ac_agsort", "ac_agrev", "ac_ppsort", "ac_pprev",
+             "ac_awayafter", "ac_hideviews", "ac_cord", "ac_agsort", "ac_agrev", "ac_ppsort", "ac_pprev",
              "sv_showlang", "sv_showtz", "sv_nocc",                    # what a chat keeps by the person: its page sets it there
-             "pf_name", "pf_color", "pf_mono", "pf_yt", "pf_status", "pf_snd_in", "pf_snd_out", "pf_photo"}
+             "pf_name", "pf_color", "pf_mono", "pf_yt", "pf_status", "pf_photo"}
 # what each chat keeps for itself, by the person and the chat's address (the owner, #3802): the theme, the side panel, the camera's
 # and the microphone's settings. A chat shown in a split pane of the Mac app has a storage of its own there (WebKit keeps a
 # frame's apart by the page around it), so the browser alone lost them: the page takes them from here
@@ -6669,7 +6662,7 @@ def _prefs_chats(req: web.Request, em: str) -> tuple[str, list | None, dict]:
 
 
 def _take_file(em: str, to: Path, name: str) -> bool:
-    """a person's own sound or picture goes with their settings: the file of this name is here, or is copied here from the
+    """a person's own picture goes with their settings: the file of this name is here, or is copied here from the
     same folder of another chat of this machine the person is let into"""
     if (to / name).is_file():
         return True
@@ -6847,7 +6840,6 @@ async def api_status(req: web.Request) -> web.Response:
 
 
 PHOTO_MAX_BYTES = 2 ** 20
-SOUND_MAX_BYTES, SOUND_MAX_S, SOUND_MEAN_DB, SOUND_PEAK_DB, SOUND_MAX_GAIN = 2 * 2 ** 20, 1.0, -18.0, -3.0, 15.0
 
 
 async def _ff(*args: str) -> tuple[int, str]:
@@ -6858,15 +6850,6 @@ async def _ff(*args: str) -> tuple[int, str]:
         pr.kill()
         return 1, "timeout"
     return pr.returncode or 0, err.decode("utf-8", "replace")
-
-
-# ready-made join / leave sounds to pick in the profile (the owner, #85): sounds/<key>-in.mp3 and <key>-out.mp3 beside this file, made by
-# sounds/gen.py at the chat's own level and length, so they go in as they are. Stored like an upload: by the hash of the file
-SOUND_PRESETS: dict[str, dict[str, str]] = {}
-for _f in sorted((HERE / "sounds").glob("*.mp3")):
-    _key, _, _kind = _f.stem.rpartition("-")
-    if _kind in ("in", "out"):
-        SOUND_PRESETS.setdefault(_key, {})[_kind] = hashlib.sha256(_f.read_bytes()).hexdigest()[:16]
 
 
 async def api_photo(req: web.Request) -> web.Response:
@@ -6925,93 +6908,6 @@ async def api_photo_file(req: web.Request) -> web.StreamResponse:
     if not p.is_file():
         raise web.HTTPNotFound()
     return web.FileResponse(p, headers={"Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000, immutable"})
-
-
-async def api_sound(req: web.Request) -> web.Response:
-    """a person's own join / leave sound (the owner, #1798). POST ?kind=in|out with the file as the body (mp3, wav, aac, m4a), or
-    &remove=1. Never kept as it came: re-encoded to mp3, 1 s at most, the level brought to SOUND_MEAN_DB, peaks under SOUND_PEAK_DB"""
-    v = await need_viewer(req)
-    if not _same_page(req):
-        raise web.HTTPForbidden()
-    kind, task = req.query.get("kind"), v.get("task") or ""
-    if kind not in ("in", "out") or not task:
-        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-    def store(h: str | None) -> None:
-        cur = dict(chat.sounds.get(task, {}))
-        old = cur.pop(kind, None)
-        if h:
-            cur[kind] = h
-        if cur:
-            chat.sounds[task] = cur
-        else:
-            chat.sounds.pop(task, None)
-        chat.sounds_file.write_text(json.dumps(chat.sounds))
-        if old and old != h and not any(old in x.values() for x in chat.sounds.values()):
-            (chat.sounds_dir / f"{old}.mp3").unlink(missing_ok=True)
-    if req.query.get("remove"):
-        store(None)
-        await chat.send_presence()
-        return web.json_response({"ok": True})
-    if req.query.get("copy"):
-        # the sound the person has in another chat of this machine, by its name there (the owner, #3523: the profile goes with
-        # the settings to the chats picked)
-        h = req.query["copy"]
-        if not re.fullmatch(r"[0-9a-f]{16}", h) or not _take_file(str(v.get("em") or "").lower(), chat.sounds_dir, f"{h}.mp3"):
-            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-        store(h)
-        print(f"[sound] {v.get('name')} {kind} {h}: from the shared settings", flush=True)
-        await chat.send_presence()
-        return web.json_response({"ok": True, "hash": h})
-    if req.query.get("preset"):
-        h = SOUND_PRESETS.get(req.query["preset"], {}).get(kind)
-        if not h:
-            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-        chat.sounds_dir.mkdir(parents=True, exist_ok=True)
-        (chat.sounds_dir / f"{h}.mp3").write_bytes((HERE / "sounds" / f'{req.query["preset"]}-{kind}.mp3').read_bytes())
-        store(h)
-        print(f"[sound] {v.get('name')} {kind} preset {req.query['preset']}", flush=True)
-        await chat.send_presence()
-        return web.json_response({"ok": True, "hash": h})
-    data = await req.read()
-    if not data or len(data) > SOUND_MAX_BYTES:
-        return web.json_response({"ok": False, "error": "too_big"})
-    chat.sounds_dir.mkdir(parents=True, exist_ok=True)
-    src, dst = chat.sounds_dir / f".in-{secrets.token_hex(6)}", chat.sounds_dir / f".out-{secrets.token_hex(6)}.mp3"
-    try:
-        src.write_bytes(data)
-        opened = ("-protocol_whitelist", "file", "-format_whitelist", "mp3,wav,aac,mov", "-i", str(src), "-vn", "-map", "0:a:0")
-        rc, err = await _ff(*opened, "-af", "aformat=channel_layouts=mono:sample_rates=44100,volumedetect", "-t", "30", "-f", "null", "-")
-        mean, peak, count = re.search(r"mean_volume: (-?[\d.]+) dB", err), re.search(r"max_volume: (-?[\d.]+) dB", err), re.findall(r"n_samples: (\d+)", err)   # the graph is set up twice: the first says 0
-        if rc or not (mean and peak and count):
-            return web.json_response({"ok": False, "error": "bad_audio"})
-        dur = int(count[-1]) / 44100
-        if dur > SOUND_MAX_S + 0.05:
-            return web.json_response({"ok": False, "error": "too_long", "dur": round(dur, 2)})
-        if float(peak.group(1)) < -50:
-            return web.json_response({"ok": False, "error": "silent"})
-        gain = min(SOUND_MEAN_DB - float(mean.group(1)), SOUND_PEAK_DB - float(peak.group(1)), SOUND_MAX_GAIN)
-        rc, err = await _ff("-y", "-loglevel", "error", *opened, "-af", f"volume={gain:.2f}dB", "-t", str(SOUND_MAX_S), "-ac", "1", "-ar", "44100",
-                            "-c:a", "libmp3lame", "-b:a", "128k", "-map_metadata", "-1", "-f", "mp3", str(dst))
-        if rc or not dst.exists() or not dst.stat().st_size:
-            print(f"[sound] encode failed: {err[:200]}", flush=True)
-            return web.json_response({"ok": False, "error": "bad_audio"})
-        h = hashlib.sha256(dst.read_bytes()).hexdigest()[:16]
-        dst.replace(chat.sounds_dir / f"{h}.mp3")
-        store(h)
-        print(f"[sound] {v.get('name')} {kind} {h}: {dur:.2f} s, gain {gain:+.1f} dB", flush=True)
-        await chat.send_presence()
-        return web.json_response({"ok": True, "hash": h, "dur": round(dur, 2), "gain": round(gain, 1)})
-    finally:
-        src.unlink(missing_ok=True)
-        dst.unlink(missing_ok=True)
-
-
-async def api_sound_file(req: web.Request) -> web.StreamResponse:
-    await need_viewer(req)
-    p = chat.sounds_dir / f'{req.match_info["h"]}.mp3'
-    if not p.is_file():
-        raise web.HTTPNotFound()
-    return web.FileResponse(p, headers={"Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=31536000, immutable"})
 
 
 # stickers (the owner, #196, #204): everybody's shared set, the files under UPLOADS/stickers so that a message can name them like any picture
@@ -9708,7 +9604,6 @@ def main():
     app.router.add_post("/upload", api_upload)
     app.router.add_post("/api/display_name", api_display_name)
     app.router.add_post("/api/alias", api_alias)
-    app.router.add_post("/api/sound", api_sound)
     app.router.add_post("/api/photo", api_photo)
     app.router.add_post("/api/react_imgs", api_react_imgs)
     app.router.add_get("/rimg/{h:[0-9a-f]{16}}.{ext:png|jpg|gif|webp}", api_react_img_file)
@@ -9722,7 +9617,6 @@ def main():
     app.router.add_post("/api/status", api_status)
     app.router.add_route("*", "/api/prefs", api_prefs)
     app.router.add_route("*", "/api/rail", api_rail)
-    app.router.add_get("/sound/{h:[0-9a-f]{16}}.mp3", api_sound_file)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/vendor/highlight.min.js", vendor_hl)
     app.on_startup.append(on_start)
