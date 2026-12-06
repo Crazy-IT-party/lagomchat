@@ -7898,7 +7898,9 @@ function capsBtn() {
   b.title = lbl; b.setAttribute('aria-label', lbl); b.setAttribute('aria-pressed', on); b.setAttribute('aria-haspopup', 'menu');
   if (src || dst) b.dataset.l = src.toUpperCase() + (dst ? '→' + dst.toUpperCase() : ''); else delete b.dataset.l;
 }
-const capsTell = () => { if (ws && ws.readyState === 1 && !SETONLY) ws.send(JSON.stringify({ caps_set: capsOn() && STT_OK, caps_dst: capsDst() })); };
+// Voice alone counts as reading too (the owner, #5086): what I say is still kept in the chat and translated under it; live captions'
+// own translations only for a page that shows them
+const capsTell = () => { if (ws && ws.readyState === 1 && !SETONLY) ws.send(JSON.stringify({ caps_set: (capsOn() || vtOn()) && STT_OK, caps_dst: capsOn() ? capsDst() : '' })); };
 function capsApply() { if (!capsOn()) CAPS.clear(); capsBtn(); capsPaint(); capsTell(); sttSync(); vtSync(); }
 function ccMenuHtml() {
   const on = capsOn(), src = capsSrc(), dst = capsDst(), L = Object.entries(CC_LANGS);
@@ -7912,8 +7914,8 @@ function ccMenuHtml() {
     `<div role="group"><h6>${esc(T('Translate to'))}</h6>${row('d', '', T('No translation'), !dst)}${L.map(([k, n]) => row('d', k, n, (vo ? vtDst() : dst) === k, !CC_TR && !VT_OK)).join('')}</div></div>` +
     (CC_TR || VT_OK ? '' : `<p class="ccn">${esc(T('No translator is set up for this chat'))}</p>`) +
     (CC_TR && dst && Date.now() - CC_ERR < 30000 ? `<p class="ccn err">${esc(T('The translator does not answer'))}</p>` : '') +
-    (!CC_KEEP || !on ? '' : `<label class="cck"><input type="checkbox" data-cckeep${capsKeep() ? ' checked' : ''}><span>${esc(T('Keep what I say in the chat as voice messages'))}</span></label>`) +
-    (micLive() || !on ? '' : `<p class="ccn">${esc(T('Your microphone is off: captions show only what the others say.'))} <button type="button" data-ccmic>${esc(T('Turn the microphone on'))}</button></p>`);
+    (!CC_KEEP || !on && !vo ? '' : `<label class="cck"><input type="checkbox" data-cckeep${capsKeep() ? ' checked' : ''}><span>${esc(T('Keep what I say in the chat as voice messages'))}</span></label>`) +
+    (micLive() || !on && !vo ? '' : `<p class="ccn">${esc(T('Your microphone is off: captions show only what the others say.'))} <button type="button" data-ccmic>${esc(T('Turn the microphone on'))}</button></p>`);
 }
 function ccMenuPaint() { const m = document.getElementById('ccMenu'); if (!m) return; const h = ccMenuHtml(); if (m._h !== h) { m._h = h; m.innerHTML = h; } }
 function ccMenuClose() { document.getElementById('ccMenu')?.remove(); document.getElementById('capBtn').setAttribute('aria-expanded', 'false'); }
@@ -8062,7 +8064,7 @@ function vtPlay(x, b64) {                               // a piece of the spoken
 // marks it and puts the words into the language I read in. Longer than a minute: cut at the next closed phrase
 const CCR = { buf: [], n: 0, rate: 0, on: false, fin: '', part: '', loud: 0, fint: 0, q: Promise.resolve() };
 const CCR_LOUD = 0.02, CCR_PRE = 3, CCR_SOFT = 60, CCR_HARD = 110;
-const ccrWant = () => CC_KEEP && capsOn() && capsKeep() && (ME.role === 'owner' || ME.role === 'verified');
+const ccrWant = () => CC_KEEP && (capsOn() || vtOn()) && capsKeep() && (ME.role === 'owner' || ME.role === 'verified');
 function ccrDrop() { CCR.buf = []; CCR.n = 0; CCR.on = false; CCR.fin = CCR.part = ''; CCR.fint = 0; }
 function ccrFeed(f, rate) {
   if (!ccrWant()) { if (CCR.n) ccrDrop(); return; }
