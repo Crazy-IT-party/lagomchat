@@ -8894,6 +8894,8 @@ async def api_import(req: web.Request) -> web.Response:
 TGS_STATE = DATA / "tg_sync.json"
 TGS_REACTS = DATA / "tg_reacts.json"     # what Telegram had on each message at the last look: a change there is applied here
 TGS_WAKE = asyncio.Event()               # a message of the chat to send: the loop goes at once, not at its next minute
+TGS_NOW = asyncio.Event()                # Telegram told of a change in the synced chat (#4913): a look at once, not at its schedule
+TGS_PEER = [0]                           # the synced chat, for the updates' handler
 
 
 def _tgs_who(u: str, me: int, name: str = "") -> dict | None:
@@ -9129,12 +9131,17 @@ async def tgsync_loop() -> None:
                     if cl:
                         await cl.disconnect()
                     cl, key = tgsync.client(*cr), cr
+                    tgsync.watch(cl, lambda: TGS_PEER[0], lambda: (TGS_NOW.set(), TGS_WAKE.set()))
+                TGS_PEER[0] = c["peer"]
                 if not cl.is_connected():
                     await cl.connect()
                 if not await cl.is_user_authorized():
                     why = "the Telegram login is no longer valid: .lagomchat/venv/bin/python tgsync.py login"
                 else:
-                    if time.time() - (_tgs_state().get("t") or 0) >= c["every"] - 5:
+                    if TGS_NOW.is_set():                  # a burst of updates (an album, fast typing) is one look
+                        await asyncio.sleep(1.5)
+                    if TGS_NOW.is_set() or time.time() - (_tgs_state().get("t") or 0) >= c["every"] - 5:
+                        TGS_NOW.clear()
                         await _tgs_once(cl, c["peer"])
                     await _tgs_out(cl, c["peer"], c["out"])
                     await _tgs_seen(cl, c["peer"])

@@ -15,6 +15,8 @@ with a folder imported by hand before or after.
                    is made here too; messages deleted there stay here
     the other way  a message written in the chat goes into the Telegram chat from the owner's account (`send`); what came so
                    joins the map of what is there, so it never comes back as a message of its own
+    at once        the open connection brings Telegram's updates: one about the synced chat starts a look at once (`watch`);
+                   the look every `every` s stays, for what an update missed
     read           what came into the chat is marked read in Telegram (`mark_read`); the owner's messages there that the other
                    side has read (`read_out`) get one view in the chat each (the owner #4906)
 
@@ -274,6 +276,37 @@ async def send(cl, peer: int, text: str, files: list[str], reply: int = 0, spoil
             ids.append((await cl.send_message(ent, text[i:i + TEXT_MAX], reply_to=reply if not i else None, parse_mode=None,
                                               link_preview=False, formatting_entities=sp(text[i:i + TEXT_MAX]))).id)
     return ids
+
+
+def _peer_of(u) -> int | None:
+    """the chat (its marked id, as `dialogs` gives it) a Telegram update is about; None: none or not known"""
+    from telethon import utils
+    from telethon.tl import types as t
+    if isinstance(u, t.UpdateShortMessage):
+        return u.user_id
+    if isinstance(u, t.UpdateShortChatMessage):
+        return -u.chat_id
+    p = getattr(u, "peer", None) or getattr(getattr(u, "message", None), "peer_id", None)
+    if p is None and isinstance(getattr(u, "channel_id", None), int):
+        p = t.PeerChannel(u.channel_id)
+    try:
+        return utils.get_peer_id(p) if p is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def watch(cl, peer, poke) -> None:
+    """Telegram's own updates, as they come on the open connection (the owner #4913): one about the chat `peer()` names - a new
+    message, an edit, a reaction, a read, a deletion - calls poke(), so the chat looks at once instead of at its next minute"""
+    from telethon import events
+    from telethon.tl import types as t
+
+    async def got(u):
+        if isinstance(u, (t.UpdateDeleteMessages, t.UpdateDeleteChannelMessages)) and not isinstance(getattr(u, "channel_id", None), int):
+            return                                            # a deletion names no chat; deletions there are not followed anyway
+        if _peer_of(u) == peer():
+            poke()
+    cl.add_event_handler(got, events.Raw)
 
 
 async def mark_read(cl, peer: int, upto: int) -> None:
