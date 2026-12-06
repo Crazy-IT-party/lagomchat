@@ -4931,7 +4931,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
 
 
 async def api_chats(req: web.Request) -> web.Response:
-    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types|tg,
+    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types|tg|tg_set|tg_unset|tg_dialogs,
     title, slug} - the owner only, from this host's own page"""
     v = await need_viewer(req)
     if v["role"] != "owner":
@@ -4976,6 +4976,12 @@ async def api_chats(req: web.Request) -> web.Response:
             args = ["agent-types", slug, "--on", ",".join(x for x in AGENT_TYPES if x in on) or "claude"]
         elif op == "tg" and slug:                         # the chat's sync with Telegram paused / resumed (the owner #4931)
             args = ["tg", slug, "--on" if q.get("on") else "--off"]
+        elif op == "tg_set" and slug and re.fullmatch(r"-?\d{1,20}", str(q.get("peer") or "")):   # set up from the menu (#4939)
+            args = ["tg", slug, "--set", str(q["peer"]), "--title", str(q.get("title") or "")[:120]] + (["--all"] if q.get("all") else [])
+        elif op == "tg_unset" and slug:
+            args = ["tg", slug, "--unset"]
+        elif op == "tg_dialogs":                          # the owner's Telegram chats to pick from
+            args = ["tg-dialogs"]
         elif op in ("stop", "start", "delete") and slug:
             args = [op, slug]
             # this very chat stopped or deleted from its own page (the owner, #2264): its service going down would take the

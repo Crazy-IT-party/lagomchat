@@ -10,7 +10,9 @@ with a folder imported by hand before or after.
                    session.txt (the login), made once in a terminal by `.lagomchat/venv/bin/python tgsync.py login`; both 0600
     the chat       its config folder's tg_sync.json: {"peer": <the Telegram id of the chat>, "every": <seconds, 300 if left out>,
                    "out": "owner" (his messages of the chat go to Telegram) or "all" (everybody's, under their name),
-                   "off": true - set up but paused, from the chat's menu on the rail (the owner #4931)}
+                   "off": true - set up but paused, from the chat's menu on the rail (the owner #4931), "title": the Telegram
+                   chat's name, for the menu}
+                   (the chat's menu on the rail sets it up too: a Telegram chat picked from a list, the owner #4939)
                    (`tgsync.py on <chat> <peer> [every]` writes it, `off <chat>` takes it away, `pause` / `resume <chat>` keep
                    it and stop or start the sync, `dialogs` lists the ids)
     changed there  the last RECHECK messages are looked at again every time: an edit or a reaction made in Telegram since
@@ -355,13 +357,32 @@ async def _login() -> None:
     await cl.disconnect()
 
 
-async def _dialogs() -> None:
+async def dialogs(limit: int = 50) -> list[dict]:
+    """the owner's Telegram chats, the latest first: [{"id", "name", "kind": "user" | "group" | "channel"}] - the id is the peer of
+    tg_sync.json (the chat's menu picks one, the owner #4939); RuntimeError: no login yet"""
     c = creds()
     if not c:
-        sys.exit("no login yet: tgsync.py login")
+        raise RuntimeError("no Telegram login: .lagomchat/venv/bin/python tgsync.py login")
     async with client(*c) as cl:
-        async for dg in cl.iter_dialogs(limit=50):
-            print(f"{dg.entity.id:>14}  {dg.name}")
+        return [{"id": dg.entity.id, "name": dg.name or str(dg.entity.id), "kind": "user" if dg.is_user else "group" if dg.is_group else "channel"}
+                async for dg in cl.iter_dialogs(limit=limit)]
+
+
+async def _dialogs() -> None:
+    try:
+        for d in await dialogs():
+            print(f"{d['id']:>14}  {d['name']}")
+    except RuntimeError as e:
+        sys.exit(str(e))
+
+
+def setup(conf_dir: Path, peer: int, every: int = EVERY, out: str = "owner", title: str = "") -> Path:
+    """the chat synced with the Telegram chat <peer> from now on (tg_sync.json written; the chat's server takes it within a minute);
+    the title is only for the chat's menu to show"""
+    f = conf_dir / "tg_sync.json"
+    f.write_text(json.dumps({"peer": int(peer), "every": int(every), "out": "all" if out == "all" else "owner",
+                             **({"title": title[:120]} if title else {})}, ensure_ascii=False) + "\n")
+    return f
 
 
 def paused(conf_dir: Path, off: bool | None = None) -> bool | None:
@@ -394,9 +415,7 @@ def main(a: list[str]) -> None:
     elif a[:1] == ["dialogs"]:
         asyncio.run(_dialogs())
     elif a[:1] == ["on"] and len(a) >= 3:
-        f = _chat_conf(a[1]) / "tg_sync.json"
-        f.write_text(json.dumps({"peer": int(a[2]), "every": int(a[3]) if len(a) > 3 else EVERY,
-                                 "out": "all" if a[4:5] == ["all"] else "owner"}) + "\n")
+        f = setup(_chat_conf(a[1]), int(a[2]), int(a[3]) if len(a) > 3 else EVERY, "all" if a[4:5] == ["all"] else "owner")
         print(f"{f}: synced from Telegram {a[2]}; the chat's server picks it up within a minute")
     elif a[:1] == ["off"] and len(a) >= 2:
         (_chat_conf(a[1]) / "tg_sync.json").unlink(missing_ok=True)

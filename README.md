@@ -158,8 +158,10 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   iMessage conversation, with its people, pictures, voice messages, replies and reactions. The chat is in the order of
   time: an imported history older than the chat's own messages comes before them.
 - Sync with Telegram (both ways, by itself): `.lagomchat/venv/bin/python tgsync.py login` once in a terminal (api_id /
-  api_hash of my.telegram.org, then the code Telegram sends; your account, kept in `.lagomchat/telegram/`, 0600), then
-  `.lagomchat/venv/bin/python tgsync.py on <chat> <Telegram id> [seconds] [owner|all]` (`dialogs` lists the ids): every 5 minutes
+  api_hash of my.telegram.org, then the code Telegram sends; your account, kept in `.lagomchat/telegram/`, 0600), then the
+  chat's menu on the rail: Telegram, Connect a Telegram chat - your latest Telegram chats with a filter, the one picked, whose
+  messages go there (yours, or everybody's) - and Connect; Disconnect there unties it. In a terminal the same is
+  `.lagomchat/venv/bin/python tgsync.py on <chat> <Telegram id> [seconds] [owner|all]` (`dialogs` lists the ids). Every 5 minutes
   (or the seconds given, 60 at least) the chat's server brings in what came since the last message imported, as the import does,
   and looks at the last 50 messages again: an edit or a reaction made in Telegram since is made in the chat too. The other way,
   within seconds: your messages written in the chat go into the Telegram chat from your account (`all`: everybody's, each

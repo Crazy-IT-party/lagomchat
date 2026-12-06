@@ -16,7 +16,11 @@
     chats.py agent-types <slug> [--on <claude,codex,cursor,pi,other>]
                                           the kinds of agent whose hello the chat takes, by what each says it runs in (none:
                                           Claude Code alone); alone: which they are
-    chats.py tg <slug> --on | --off       the chat's sync with Telegram resumed / paused (set up once by tgsync.py on)
+    chats.py tg <slug> --on | --off       the chat's sync with Telegram resumed / paused
+    chats.py tg <slug> --set <Telegram id> [--all] [--title <its name>] | --unset
+                                          the chat synced with that Telegram chat (--all: everybody's messages go there, not
+                                          only the owner's) / not synced any more; the Telegram login is made once, tgsync.py login
+    chats.py tg-dialogs                   the owner's Telegram chats to pick from (id, name, kind)
     chats.py delete <slug>                stop it, take away its Cloudflare apps, route and DNS name and its LaunchAgent; its conf
                                           and data go to ~/.local/share/agentchat-deleted/<slug>-<time> (not erased)
     add --json to any: the answer as JSON (the page's sidebar uses it)
@@ -118,7 +122,7 @@ def title_of(c: dict) -> str:
 def listing(reg: dict) -> list[dict]:
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c)} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c), "tgt": tg_title(c), "tgl": tg_login()} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -415,15 +419,52 @@ def tg_state(c: dict) -> str:
     return "" if r is None else "paused" if r else "on"
 
 
-def tg(slug: str, on: bool) -> dict:
-    """the chat's sync with Telegram paused or resumed (the owner #4931); set up once by tgsync.py on, in a terminal"""
+def tg_title(c: dict) -> str:
+    """the name of the Telegram chat it is synced with (set from the menu), else its id; "" - not set up"""
+    try:
+        t = json.loads((Path(c["conf"]) / "tg_sync.json").read_text())
+        return str(t.get("title") or t["peer"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
+
+def tg_login() -> bool:
+    """the install has its Telegram login (tgsync.py login, once in a terminal)"""
+    try:
+        import tgsync
+        return tgsync.creds() is not None
+    except Exception:                                      # noqa: BLE001
+        return False
+
+
+def tg(slug: str, on: bool | None, peer: int | None = None, out: str = "owner", title: str = "") -> dict:
+    """the chat's sync with Telegram paused or resumed (on, the owner #4931), set up with the Telegram chat <peer>, or taken away
+    (on None, no peer; the owner #4939: from the chat's menu, not a terminal)"""
     c = load().get(slug)
     if not c:
         raise Fail(f"no chat {slug!r}")
     import tgsync
-    if tgsync.paused(Path(c["conf"]), not on) is None:
-        raise Fail(f"not synced with Telegram: set it up once in a terminal, tgsync.py on {slug} <Telegram id>")
-    return {"slug": slug, "tg": tg_state(c)}
+    d = Path(c["conf"])
+    if peer is not None:
+        if not tgsync.creds():
+            raise Fail("no Telegram login yet: once in a terminal, .lagomchat/venv/bin/python tgsync.py login")
+        tgsync.setup(d, peer, out=out, title=title)
+    elif on is None:
+        (d / "tg_sync.json").unlink(missing_ok=True)
+    elif tgsync.paused(d, not on) is None:
+        raise Fail("not synced with Telegram: pick its Telegram chat in the chat's menu first")
+    return {"slug": slug, "tg": tg_state(c), "tgt": tg_title(c)}
+
+
+def tg_dialogs() -> list[dict]:
+    import asyncio
+    import tgsync
+    try:
+        return asyncio.run(tgsync.dialogs(300))
+    except RuntimeError as e:
+        raise Fail(str(e)) from None
+    except Exception as e:                                 # noqa: BLE001 - Telegram refused, no network: said on the page
+        raise Fail(f"Telegram: {e}") from None
 
 
 def main() -> None:
@@ -454,8 +495,13 @@ def main() -> None:
             r = features(a[0], a[a.index("--off") + 1] if "--off" in a and a.index("--off") + 1 < len(a) else None)
         elif cmd == "agent-types" and a:
             r = agent_types(a[0], a[a.index("--on") + 1] if "--on" in a and a.index("--on") + 1 < len(a) else None)
-        elif cmd == "tg" and len(a) > 1 and a[1] in ("--on", "--off"):
-            r = tg(a[0], a[1] == "--on")
+        elif cmd == "tg" and len(a) > 1 and a[1] in ("--on", "--off", "--unset"):
+            r = tg(a[0], None if a[1] == "--unset" else a[1] == "--on")
+        elif cmd == "tg" and len(a) > 2 and a[1] == "--set" and re.fullmatch(r"-?\d{1,20}", a[2]):
+            r = tg(a[0], None, int(a[2]), "all" if "--all" in a else "owner",
+                   a[a.index("--title") + 1] if "--title" in a and a.index("--title") + 1 < len(a) else "")
+        elif cmd == "tg-dialogs":
+            r = tg_dialogs()
         elif cmd == "delete" and a:
             r = delete(a[0])
         else:
