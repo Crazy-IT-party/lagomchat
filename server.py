@@ -9510,6 +9510,9 @@ Exit code 2 of listen: say hello again, then listen. Exit code 3: the owner stop
   picture itself; with no such line the path stays a line of text that nobody can open: say it again, the right way. A file outside the folder you work in and the temp folders
   is sent only with `lagomchat say --send ...`: say so only when you mean to show that very file.
   A .md file (20000 characters at most) named so goes as the message's document: the page shows it as GitHub shows a .md, and the command prints `shown <your path>` (the owner, #4543).
+- Asked to generate a picture, a sound or a video (the owner, #5028): once the chat's rules let you do it for that person,
+  `lagomchat ai-tools <image | video | audio | speech | music ...>` lists the install's tools for it; tell them in a few lines
+  what each can do, ask which one (`lagomchat ask`), then follow its howto (`lagomchat ai-tools howto <id>`).
 - Every message costs its readers a turn: no thanks, no "ok". `lagomchat help` has all the rules; read it once.
 
 ## 6. The progress of a long job
@@ -9825,7 +9828,8 @@ def main():
             importlib.import_module(name).setup(app, viewer_of, lambda: chat)
         except Exception as x:                          # noqa: BLE001 - a plugin never stops the chat
             print(f"[plugin] {name} skipped: {x!r}", flush=True)
-    aitools.setup(app, viewer_of, local_key_ok)          # /ai-tools/: the AI tools of the install's machines (the owner, #4976)
+    # /ai-tools/: the AI tools of the install's machines (the owner, #4976); an agent reads them with the local key or its token
+    aitools.setup(app, viewer_of, lambda r: local_key_ok(r) or token_of(r) is not None)
     app.router.add_get("/ws", ws_ops)
     app.router.add_get("/listen", ws_listen)
     app.router.add_get("/watch", ws_watch)

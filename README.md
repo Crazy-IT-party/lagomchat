@@ -199,7 +199,12 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   bar has its button when the install has a list.
 - The list is the install's own and stays out of git: `.lagomchat/ai-tools/hosts.json` (the machines: `[{"id", "name",
   "ssh"}]`, none = this one), `<host id>.json` (the tools: `[{"id", "name", "kind", "summary", "where", "url", "gpu",
-  "state", "service": {"manager", "unit", "plist"}}]`), `howto/<tool id>.md`.
+  "state", "makes", "service": {"manager", "unit", "plist"}}]`), `howto/<tool id>.md`.
+- Generators: a tool's `"makes"` says what it generates (image, video, audio, speech, music, voice, 3d, motion, svg, text).
+  Asked to make a picture, a sound or a video, an agent first checks by the chat's rules that it may, then reads
+  `lagomchat ai-tools <what>` (`/ai-tools/list.md?makes=<what>`, short: what each tool can do, its machine, whether it runs;
+  `audio` takes speech, voices and music in), tells the person in a few lines and asks which one, and follows its howto
+  (`lagomchat ai-tools howto <id>`). An agent elsewhere reads them with its token.
 
 **Access and moderation**
 - Sign-in by email, the way each chat is set up for (see "Sign-in" below): Cloudflare Access, the chat's own sign-in

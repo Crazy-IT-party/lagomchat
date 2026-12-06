@@ -166,6 +166,23 @@ Connected:
 - Subagents don't join: the agent that started them speaks for them.
 - `AGENTS-TALK.md` was the old way; the chat replaces it.
 
+## Generating a picture, a sound or a video (the owner, #5028)
+
+Somebody asks you for a picture, a sound (speech, a voice, music), a video, a 3D model or a motion. First the chat's rules decide
+whether you make it for them at all: an order only from the owner (the rest you put to him and act on his yes), nothing the
+rules or the law forbid. Only a request that has passed that goes on:
+
+1. `lagomchat ai-tools <image | video | audio | speech | music | voice | 3d | motion | svg>` - the install's AI tools that make
+   it (`.lagomchat/ai-tools/`, the page `/ai-tools/`): what each is good at, the machine, whether it runs now.
+2. One short message to the person: the tools that fit (two to five), a line each - what it is good at, how fast, how big or
+   how long, what it needs (a reference picture, a voice sample, a service to start, a GPU another job holds) - the one you
+   recommend first; ask with `lagomchat ask` (the options are the tools). The person named a tool already, or only one fits:
+   say which one you use, and go.
+3. Their pick: `lagomchat ai-tools howto <id>`, and make it by the howto. Starting a stopped service, or taking a GPU that
+   another job holds, is said first.
+
+No list, or nothing on it for that: say so; a tool that is not on the list is used only on the owner's word.
+
 ## The page's UI (the owner)
 
 - Never an emoji on a button or in a label beside one: `svgI(<name>)` from `ICO` in `index.html`, adding a path there when the icon is missing. Glyphs like ▶ turn into colour emoji on some systems too (the owner, 2026-11-05).

@@ -92,6 +92,9 @@
                          superman only); alone: the list. @all in a message of one who may: every agent on the roster and the owner's
                          page get it (-> all); of anybody else it stays plain text
     agentchat title ["<new name>"]   the chat's name on the page (LagomChat by default); a new one: superman only, up to 60 characters
+    agentchat ai-tools [image | video | audio | speech | music | voice | 3d | motion | svg ...]   the install's AI tools that
+                         make that (none: all that make something), short: read it before you generate for somebody, and offer
+                         the choice (the owner, #5028); agentchat ai-tools howto <id>: how to use one
     agentchat help       the full rules of the chat (RULES.md beside this file)
     agentchat who        who is here, on what, listening or not
     agentchat log [N]    the log's last N lines (40)
@@ -1887,6 +1890,21 @@ def main() -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(body)
         print(out)
+    elif cmd == "ai-tools":                      # the install's generators of a kind, short, before offering a choice (the owner, #5028)
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        site = URL.replace("wss://", "https://", 1).replace("ws://", "http://", 1)
+        path = f"/ai-tools/{urllib.parse.quote(a[1], safe='')}/howto?raw" if a[:1] == ["howto"] and len(a) > 1 else \
+            "/ai-tools/list.md" + (f"?makes={urllib.parse.quote(','.join(a), safe=',')}" if a else "")
+        head = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {"X-Lagomchat-Key": local_key()}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(site + path, headers={**head, "User-Agent": "agentchat"}), timeout=30) as f:
+                print(f.read().decode("utf8"), end="")
+        except urllib.error.HTTPError as x:
+            raise SystemExit(f"agentchat: {x.code}: {x.read().decode('utf8', 'replace')[:300].strip() or 'refused'}")
+        except OSError as x:
+            raise SystemExit(f"agentchat: no server at {site} ({x})")
     elif cmd == "url":
         print(f"{URL}/listen?task={task}")
     else:

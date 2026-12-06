@@ -6,8 +6,10 @@ curl -H "X-Lagomchat-Key: $(cat ~/.config/lagomchat/local/<port>)" http://127.0.
 The list is the install's own, never in git: .lagomchat/ai-tools/ (LAGOMCHAT_HOME/ai-tools), shared by all its chats:
 - hosts.json: [{"id": "mac", "name": "Mac mini"}, {"id": "gpu", "name": "GPU box", "ssh": "user@192.168.1.5"}, ...] - the
   machines in their order; one with no "ssh" is the chat's own machine. None: one, "local", this machine.
-- <host id>.json: [{"id", "name", "kind", "summary", "where", "url", "gpu", "state", "service": {"manager": systemd-user |
-  systemd | docker | launchd | brew, "unit", "plist"}}] - a tool with a "service" gets its live state and the buttons.
+- <host id>.json: [{"id", "name", "kind", "summary", "where", "url", "gpu", "state", "makes": ["image", "video", ...],
+  "service": {"manager": systemd-user | systemd | docker | launchd | brew, "unit", "plist"}}] - a tool with a "service" gets
+  its live state and the buttons; "makes" (MAKES) is what it generates: /ai-tools/list.md?makes=<what> is the short list an
+  agent reads before it generates a picture, a sound or a video for somebody (`lagomchat ai-tools <what>`, the owner #5028).
 - howto/<tool id>.md: the agent's instructions.
 A box is reached with ssh in batch mode (a key, no password); systemd units of the system are started with sudo -n.
 """
@@ -29,6 +31,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,63}$")
 UNIT_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,120}$")
 SSH_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}(@[A-Za-z0-9_.:-]{1,253})?$")
 MANAGERS = ("systemd-user", "systemd", "docker", "launchd", "brew")
+MAKES = ("image", "video", "audio", "speech", "music", "voice", "3d", "motion", "svg", "text")   # what a tool generates
 STATE_TTL = 8                       # s: the live states of all services are asked once per this, whatever the page count
 
 _viewer_of = None
@@ -66,6 +69,8 @@ def tools() -> list[dict]:
                 if not (isinstance(svc, dict) and svc.get("manager") in MANAGERS and UNIT_RE.match(str(svc.get("unit", "")))):
                     t.pop("service", None)
                 t["howto"] = (DATA / "howto" / f"{t['id']}.md").is_file()
+                mk = t.get("makes")
+                t["makes"] = [m for m in mk if m in MAKES] if isinstance(mk, list) else []
                 out.append(t)
     return out
 
@@ -206,7 +211,7 @@ async def api_list(req):
     st = await states()
     out = []
     for t in tools():
-        x = {k: t.get(k) for k in ("id", "name", "host", "kind", "summary", "where", "url", "gpu", "state", "howto")}
+        x = {k: t.get(k) for k in ("id", "name", "host", "kind", "summary", "where", "url", "gpu", "state", "howto", "makes")}
         if t.get("service"):
             x["service"] = {"manager": t["service"]["manager"], "unit": t["service"]["unit"]}
             x["live"] = st.get(t["id"], "unknown")
@@ -227,6 +232,35 @@ async def api_act(req):
     await asyncio.sleep(1.5)
     st = (await states()).get(t["id"], "unknown")
     return web.json_response({"ok": code == 0, "live": st, "out": out.strip()[-600:]}, headers=NOSTORE)
+
+
+def _one_line(v, n: int = 400) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+async def list_md(req):
+    """the tools that make one kind of thing (?makes=image, image,video; none: every tool that makes something), short, as
+    markdown: what an agent reads before it offers somebody a choice of generator (the owner, #5028)"""
+    await need(req)
+    want = [m for m in req.query.get("makes", "").replace(" ", ",").lower().split(",") if m]
+    bad = [m for m in want if m not in MAKES]
+    look = set(want) | ({"speech", "music", "voice"} if "audio" in want else set())       # a sound: speech, a voice, music too
+    if bad:
+        raise web.HTTPBadRequest(text=f"makes: one of {', '.join(MAKES)} (not {', '.join(bad)[:80]})\n")
+    st, hs = await states(), hosts()
+    ts = [t for t in tools() if t["makes"] and (not want or look & set(t["makes"]))]
+    lines = [f"# AI tools that make {' or '.join(want) if want else 'something'} ({len(ts)})", "",
+             "Before you generate for somebody: give them this choice in a few lines (what each can do, how fast, how big), ask",
+             "which one, then read its howto (`/ai-tools/<id>/howto`). Live: running / stopped / on demand (a script, started per job).", ""]
+    for t in ts:
+        live = st.get(t["id"], "unknown") if t.get("service") else (t.get("state") or "")
+        meta = "; ".join(x for x in (hs.get(t["host"], {}).get("name", t["host"]), t.get("kind"), live and f"live: {live}",
+                                    t.get("gpu") and f"GPU {_one_line(t['gpu'], 120)}") if x)
+        lines.append(f"- **{_one_line(t.get('name'), 120)}** (`{t['id']}`; makes {', '.join(t['makes'])}; {meta}): "
+                     f"{_one_line(t.get('summary'))}" + ("" if t["howto"] else " (no howto)"))
+    if not ts:
+        lines.append("None: this install lists no such tool.")
+    return web.Response(text="\n".join(lines) + "\n", content_type="text/markdown", charset="utf-8", headers=NOSTORE)
 
 
 async def howto(req):
@@ -264,6 +298,7 @@ def setup(app, viewer_of, local_key_ok) -> None:
     app.router.add_get("/ai-tools", to_slash)
     app.router.add_get("/ai-tools/", index)
     app.router.add_get("/ai-tools/api/list", api_list)
+    app.router.add_get("/ai-tools/list.md", list_md)
     app.router.add_post("/ai-tools/api/{id:[a-z0-9][a-z0-9.-]{0,63}}/{act:start|stop|restart}", api_act)
     app.router.add_get("/ai-tools/{id:[a-z0-9][a-z0-9.-]{0,63}}/howto", howto)
     app.router.add_get("/ai-tools/{id:[a-z0-9][a-z0-9.-]{0,63}}/howto.md", howto)
@@ -316,7 +351,7 @@ function draw(){
  document.getElementById('chips').innerHTML=['',...hs].map(h=>`<button class="chip${h===host?' on':''}" data-h="${h}">${h?esc(D.hosts[h]):'All'}</button>`).join(' ');
  let html='';
  for(const h of hs){ if(host&&h!==host)continue;
-  const ts=D.tools.filter(t=>t.host===h&&(!q||[t.name,t.id,t.summary,t.kind,t.where].join(' ').toLowerCase().includes(q)));
+  const ts=D.tools.filter(t=>t.host===h&&(!q||[t.name,t.id,t.summary,t.kind,t.where,...(t.makes||[])].join(' ').toLowerCase().includes(q)));
   if(!ts.length)continue;
   html+=`<h2>${esc(D.hosts[h])} <span style="font-weight:400">(${ts.length})</span></h2><div class="grid">`+ts.map(card).join('')+'</div>'}
  document.getElementById('out').innerHTML=html||'<div class="empty">Nothing found</div>';
@@ -327,7 +362,7 @@ function card(t){
  if(t.service&&D.owner){const b=busy[t.id];
   ctl=live==='running'?`<button class="b" data-a="stop" data-id="${t.id}"${b?' disabled':''}>${IC.stop}Stop</button><button class="b" data-a="restart" data-id="${t.id}"${b?' disabled':''}>${IC.restart}Restart</button>`
    :`<button class="b" data-a="start" data-id="${t.id}"${b?' disabled':''}>${IC.start}Start</button>`}
- return `<div class="t"><div class="top"><span class="nm">${esc(t.name)}</span><span class="kind">${esc(t.kind)}</span></div>
+ return `<div class="t"><div class="top"><span class="nm">${esc(t.name)}</span><span class="kind">${esc(t.kind)}${t.makes&&t.makes.length?' &middot; '+esc(t.makes.join(', ')):''}</span></div>
  <div class="sum">${esc(t.summary)}</div>
  <div class="meta">${[t.where&&esc(t.where),t.url&&`<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a>`,t.gpu&&'GPU '+esc(t.gpu),t.service&&esc(t.service.manager)+' '+esc(t.service.unit)].filter(Boolean).join(' &middot; ')}</div>
  <div class="row"><span class="st ${esc(live)}"><span class="dot"></span>${esc(live)}</span>${ctl}
