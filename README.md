@@ -164,6 +164,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   and looks at the last 50 messages again: an edit or a reaction made in Telegram since is made in the chat too. The other way,
   within seconds: your messages written in the chat go into the Telegram chat from your account (`all`: everybody's, each
   under its author's name), with their pictures, videos and sounds as files, an answer as an answer; nothing comes back twice.
+  What came into the chat is marked read in Telegram; your messages there that the other side has read get one view in the
+  chat each (checked every minute).
 - Export of a day as one page: the button right of Search asks from - till (today up to now unless changed, a day at
   most) and gives one HTML file with the pictures, the videos and the voice messages in it (their words and
   translations too), up to 150 MB: it opens in any browser with nothing beside it. A voice message over, the next one

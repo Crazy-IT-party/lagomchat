@@ -1433,9 +1433,14 @@ class Chat:
 
     async def viewed(self, ids: list, me: dict, start: int) -> None:
         """messages that stood on this person's screen (the owner, #2930): one view per person and message"""
-        rid, now, new = str(self.rater_of(me)["id"]), round(time.time(), 3), []
-        want = {mid for mid in ids[:200] if isinstance(mid, int) and not isinstance(mid, bool) and self.sees(mid, start)
-                and mid not in self.deleted and rid not in self.views.get(mid, ())}
+        await self.views_add({mid for mid in ids[:200] if isinstance(mid, int) and not isinstance(mid, bool) and self.sees(mid, start)},
+                             str(self.rater_of(me)["id"]))
+
+    async def views_add(self, want: set, rid: str) -> None:
+        """one view of `rid` (a person's id; tg:<peer> - the other side of the Telegram sync, #4906) on each message of `want` it
+        has not seen yet: kept, in the database, the new counts to the pages"""
+        now, new = round(time.time(), 3), []
+        want = {mid for mid in want if mid not in self.deleted and rid not in self.views.get(mid, ())}
         for e in self.events if want else ():             # not by a binary search: the log goes by time, not by id (#3883)
             if e["id"] in want and e["kind"] == "msg":
                 self.views.setdefault(e["id"], {})[rid] = now
@@ -9004,6 +9009,14 @@ async def _tgs_once(cl, peer: int) -> int:
                 for e in r["events"]:
                     await chat.to_pages(e)
                 print(f'[tgsync] {d["name"]!r}: {n} messages from #{base}, {r["skipped"]} left out', flush=True)
+            try:                                              # what came into the chat is read in Telegram (the owner #4906)
+                await tgsync.mark_read(cl, peer, d["last"])
+            except (OSError, asyncio.TimeoutError):
+                raise
+            except Exception as x:
+                if "FloodWait" in type(x).__name__:
+                    raise
+                print(f'[tgsync] not marked read in Telegram: {type(x).__name__}: {str(x)[:200]}', flush=True)
         if d["last"]:
             await _tgs_recheck(cl, peer, d["last"], known, d["me"])
         TGS_STATE.write_text(json.dumps(dict(st, peer=peer, last=d["last"], t=round(time.time()))))
@@ -9078,6 +9091,27 @@ async def _tgs_out(cl, peer: int, who: str) -> int:
         return n
 
 
+async def _tgs_seen(cl, peer: int) -> int:
+    """the owner's messages in the Telegram chat (sent from the chat, or written there) that the other side read since the last
+    look: one view each in the chat, of tg:<peer> (the owner #4906). Telegram says only how far it was read, by its message id.
+    Returns how many were read"""
+    upto = await tgsync.read_out(cl, peer)
+    async with IMP_LOCK:
+        st = _tgs_state()
+        seen = st.get("seen") if isinstance(st.get("seen"), dict) else {}
+        was = int(seen.get(str(peer)) or 0)
+        if upto <= was:
+            return 0
+        known = _imp_known(str(peer))[1]
+        mids = {v for k, v in known.items() if k.isdigit() and was < int(k) <= upto}
+        want = {e["id"] for e in chat.events if e["id"] in mids and e["kind"] == "msg" and ("tg" not in e or e["task"] == USER["task"])}
+        await chat.views_add(want, f"tg:{peer}")
+        st = _tgs_state()                                     # as it is now: the views waited for nothing, but be sure
+        st["seen"] = dict(seen, **{str(peer): upto})
+        TGS_STATE.write_text(json.dumps(st))
+        return len(want)
+
+
 async def tgsync_loop() -> None:
     """the chat's tg_sync.json and the install's Telegram login looked at every minute, and at once when the chat has a message
     to send; a look at Telegram every `every` s"""
@@ -9103,6 +9137,7 @@ async def tgsync_loop() -> None:
                     if time.time() - (_tgs_state().get("t") or 0) >= c["every"] - 5:
                         await _tgs_once(cl, c["peer"])
                     await _tgs_out(cl, c["peer"], c["out"])
+                    await _tgs_seen(cl, c["peer"])
         except ImportError:
             why = "no telethon in the chat's python: pip install telethon"
         except Exception as x:

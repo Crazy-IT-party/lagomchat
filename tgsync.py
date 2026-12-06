@@ -15,6 +15,8 @@ with a folder imported by hand before or after.
                    is made here too; messages deleted there stay here
     the other way  a message written in the chat goes into the Telegram chat from the owner's account (`send`); what came so
                    joins the map of what is there, so it never comes back as a message of its own
+    read           what came into the chat is marked read in Telegram (`mark_read`); the owner's messages there that the other
+                   side has read (`read_out`) get one view in the chat each (the owner #4906)
 
 The server's side is tgsync_loop in server.py.
 """
@@ -272,6 +274,19 @@ async def send(cl, peer: int, text: str, files: list[str], reply: int = 0, spoil
             ids.append((await cl.send_message(ent, text[i:i + TEXT_MAX], reply_to=reply if not i else None, parse_mode=None,
                                               link_preview=False, formatting_entities=sp(text[i:i + TEXT_MAX]))).id)
     return ids
+
+
+async def mark_read(cl, peer: int, upto: int) -> None:
+    """the messages of `peer` up to the id `upto` marked read in Telegram: they came into the chat (the owner #4906)"""
+    await cl.send_read_acknowledge(await _ent(cl, peer), max_id=upto)
+
+
+async def read_out(cl, peer: int) -> int:
+    """how far the other side of `peer` has read this account's messages there: the id of the last one read (0: none)"""
+    from telethon.tl.functions.messages import GetPeerDialogsRequest
+    from telethon.tl.types import InputDialogPeer
+    r = await cl(GetPeerDialogsRequest(peers=[InputDialogPeer(await cl.get_input_entity(await _ent(cl, peer)))]))
+    return int(r.dialogs[0].read_outbox_max_id or 0) if r.dialogs else 0
 
 
 # ---------------------------------------------------------------- the terminal: the login, which chat is synced
