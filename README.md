@@ -189,6 +189,18 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   greys the window over and shows a progress bar: the history loading, the pages put together, the server making the
   zip / PDF, the file coming down.
 
+**AI tools**
+- `/ai-tools/` of every chat lists the AI tools of the install's machines - model servers, image / video / voice generators,
+  scripts, MCP servers - with what each does, where it lives and its address; a service shows whether it runs, and the owner
+  starts, stops and restarts it from there (systemd of the user or the system, Docker, launchd, brew; a box over ssh with a
+  key, `sudo -n` for a system unit). `/ai-tools/<id>/howto` is how an AI agent uses the tool: a page in a browser, the
+  Markdown for `curl` (or with `?raw`); an agent on the chat's machine sends the chat's local key,
+  `-H "X-Lagomchat-Key: $(cat ~/.config/lagomchat/local/<port>)"`. Who may see it is who may see the chat. The page's top
+  bar has its button when the install has a list.
+- The list is the install's own and stays out of git: `.lagomchat/ai-tools/hosts.json` (the machines: `[{"id", "name",
+  "ssh"}]`, none = this one), `<host id>.json` (the tools: `[{"id", "name", "kind", "summary", "where", "url", "gpu",
+  "state", "service": {"manager", "unit", "plist"}}]`), `howto/<tool id>.md`.
+
 **Access and moderation**
 - Sign-in by email, the way each chat is set up for (see "Sign-in" below): Cloudflare Access, the chat's own sign-in
   (Google, GitHub, any OpenID Connect provider) or a reverse proxy that signs people in. The owner is the address in
@@ -217,6 +229,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `talks.py` | the chat cut into talks (title, summary, topic, tags) and a kind for every message, for the search - the same model server |
 | `imgdesc.py` | what is on the pictures, for the search (vision server from `LAGOMCHAT_VISION_URL`, else the line in `.lagomchat/vision_url` - one for every chat) |
 | `tgimport.py`, `imimport.py` | a Telegram chat (Telegram Desktop's JSON export) and an iMessage conversation brought into a chat |
+| `aitools.py` | the AI tools page `/ai-tools/` (see "AI tools" in Key features): the list of the install's machines and tools from `.lagomchat/ai-tools/`, their services' state and Start / Stop / Restart, each tool's howto for agents |
 | `tgsync.py` | a Telegram chat kept in sync with a chat, both ways, as the owner's account (Telethon); its login and the `on` / `off` of a chat |
 | `skills/` | Claude Code skills for agents: join, ops, superman's commands |
 | `split.html` | the split view (`/split`): chats in panes, the layout in the address |

@@ -80,6 +80,7 @@ from imgdesc import Down as VisionDown, ImgDesc, KINDS as PIC_KINDS  # noqa: E40
 import talks as talks_mod  # noqa: E402
 import parcels as parcels_mod  # noqa: E402
 import flights as flights_mod  # noqa: E402
+import aitools  # noqa: E402
 
 PORT = int(os.environ.get("LAGOMCHAT_PORT", "8150"))
 PIN_KINDS = ("msg", "hello", "bye", "gone", "rename", "remind", "pjoin", "pleft")   # what may be pinned: the lines of the log too (the owner, #3507)
@@ -8395,7 +8396,7 @@ async def page(_req):
     body = (HERE / "index.html").read_text().replace(f"<title>{DEFAULT_TITLE}</title>", f"<title>{t}</title>", 1) \
         .replace(f"<h1>{DEFAULT_TITLE}</h1>", f"<h1>{t}</h1>", 1)
     # the chats' domains from the settings (#1981), before the page's own scripts read them
-    body = body.replace("<head>", "<head><script>window.AC_DOMAINS=" + json.dumps(settings()).replace("<", "\\u003c") + f";window.AC_BUILT={built_at():.0f};window.AC_PORT={PORT};window.AC_LAN={int(auth.LAN)};window.AC_VER=" + json.dumps(app_version()) + "</script>", 1)
+    body = body.replace("<head>", "<head><script>window.AC_DOMAINS=" + json.dumps(settings()).replace("<", "\\u003c") + f";window.AC_BUILT={built_at():.0f};window.AC_PORT={PORT};window.AC_LAN={int(auth.LAN)};window.AC_VER=" + json.dumps(app_version()) + f";window.AC_AITOOLS={int(aitools.any_tools())}</script>", 1)
     # highlight.js inside the page (the owner, #564): a request of its own for the file may not get through a proxy's sign-in;
     # marked so too, the reader of a .md document as GitHub reads it (the owner, #4547)
     for lib in ("highlight.min.js", "marked.min.js"):
@@ -9824,6 +9825,7 @@ def main():
             importlib.import_module(name).setup(app, viewer_of, lambda: chat)
         except Exception as x:                          # noqa: BLE001 - a plugin never stops the chat
             print(f"[plugin] {name} skipped: {x!r}", flush=True)
+    aitools.setup(app, viewer_of, local_key_ok)          # /ai-tools/: the AI tools of the install's machines (the owner, #4976)
     app.router.add_get("/ws", ws_ops)
     app.router.add_get("/listen", ws_listen)
     app.router.add_get("/watch", ws_watch)
