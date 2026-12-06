@@ -656,8 +656,8 @@ def connect(path: str = "/ws"):
         raise
 
 
-MEDIA_RE = re.compile(r"(?<![\w:.\/~-])(~?(?:/[\w.@+-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
-MEDIA_REL_RE = re.compile(r"(?<![\w:.\/~@+-])((?:\.{1,2}/)?[\w.@+-]+(?:/[\w.@+-]+)*\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
+MEDIA_RE = re.compile(r"(?<![\w:.\/~-])(~?(?:/[\w.@+-]+)+\.(?:png|jpe?g|gif|webp|svg|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
+MEDIA_REL_RE = re.compile(r"(?<![\w:.\/~@+-])((?:\.{1,2}/)?[\w.@+-]+(?:/[\w.@+-]+)*\.(?:png|jpe?g|gif|webp|svg|mp4|webm|mov|m4v|pdf|html))(?![\w])", re.I)
 
 
 def _own_file(full: str) -> bool:

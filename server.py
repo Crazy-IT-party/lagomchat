@@ -2289,13 +2289,14 @@ async def op(q: dict, ws) -> dict:
             data = base64.b64decode(q.get("data") or "", validate=True)
         except ValueError:
             return {"ok": False, "error": "upload: data is not base64"}
-        magic = {**UP_MAGIC, ".mp4": None, ".m4v": None, ".mov": None, ".webm": b"\x1a\x45\xdf\xa3", ".pdf": b"%PDF-", ".html": b"<"}
+        magic = {**UP_MAGIC, ".mp4": None, ".m4v": None, ".mov": None, ".webm": b"\x1a\x45\xdf\xa3", ".pdf": b"%PDF-", ".html": b"<", ".svg": b"<"}
         if ext not in magic:
-            return {"ok": False, "error": "upload: png, jpeg, gif, webp, mp4, m4v, mov, webm, pdf or html only"}
+            return {"ok": False, "error": "upload: png, jpeg, gif, webp, svg, mp4, m4v, mov, webm, pdf or html only"}
         if len(data) > MAX_AGENT_UPLOAD:
             return {"ok": False, "error": f"upload: over {MAX_AGENT_UPLOAD >> 20} MB"}
         # a page (the owner, #4315): text that starts with a tag, maybe after a BOM and blanks
         good = (data[4:8] == b"ftyp" if magic[ext] is None else data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<") if ext == ".html"
+                else data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<") and b"<svg" in data[:65536] if ext == ".svg"
                 else data.startswith(magic[ext]) and (ext != ".webp" or data[8:12] == b"WEBP"))
         if not good:
             return {"ok": False, "error": f"upload: {name} is not a {ext[1:]} file"}
@@ -6449,11 +6450,15 @@ def heic_to_jpeg(data: bytes) -> bytes | None:
 
 UP_KEEP = 14 * 86400                                # a picture is kept two weeks
 IMG_ROOTS = [Path(p) for p in ("/tmp", str(UPLOADS), *auth.conf_lines("img_roots"))]   # more folders: <conf>/img_roots, a path a line
-IMG_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+IMG_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+             ".svg": "image/svg+xml"}                # an SVG (the owner, #4959): shown as a picture, its scripts never run (SVG_CSP)
+# an SVG opened by itself (a new tab, the viewer) is a document of the chat's origin: no script, no fetch, only its own styles and
+# the pictures and fonts inside it, and a sandbox with no origin besides; in an <img> a browser runs nothing of it anyway
+SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox"
 VID_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}      # played inline by the page (Range requests work)
 AUD_TYPES = {".m4a": "audio/mp4", ".wav": "audio/wav"}                # a voice message: the page draws it as a bubble with a play button
 # a file a message names by its path: what the page shows and what a person or a token may fetch
-MEDIA_PATH_RE = re.compile(r"(?:/[\w.\-]+)+\.(?:png|jpe?g|gif|webp|mp4|webm|mov|m4v|m4a|wav|pdf|html)", re.I)
+MEDIA_PATH_RE = re.compile(r"(?:/[\w.\-]+)+\.(?:png|jpe?g|gif|webp|svg|mp4|webm|mov|m4v|m4a|wav|pdf|html)", re.I)
 HTML_TYPES = {".html": "text/html; charset=utf-8"}   # a page an agent sent (the owner, #4315): drawn in the chat in a sandboxed frame
 # a page of an agent's runs its scripts with no origin of its own: it cannot read the chat, its cookies or call its api, also when
 # opened in a tab by itself (the header, not only the frame's sandbox attribute)
@@ -7431,6 +7436,8 @@ async def api_img(req: web.Request):
     hd = {"Content-Type": IMG_TYPES.get(ext) or VID_TYPES.get(ext) or AUD_TYPES.get(ext) or HTML_TYPES.get(ext) or DOC_TYPES[ext], "Cache-Control": "max-age=300"}
     if ext in HTML_TYPES:
         hd.update({"Content-Security-Policy": HTML_SANDBOX, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
+    if ext == ".svg":
+        hd.update({"Content-Security-Policy": SVG_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     if ext in DOC_TYPES:                                 # shown by the browser's own viewer, never read as anything but a PDF
         hd.update({"Content-Disposition": f"inline; filename=\"{p.name}\"", "X-Content-Type-Options": "nosniff"})
     if req.query.get("dl") == "1":                       # a download (the owner, #1475: an iPhone saves a file only when it is sent as one)
@@ -9632,7 +9639,7 @@ def pic_file(raw: str) -> bool:
     """a picture the page may show (api_img's rule): an image file under the pictures' folders, not in a hidden one"""
     try:
         p = Path(raw).resolve(strict=True)
-        return (p.is_file() and p.suffix.lower() in IMG_TYPES and 0 < p.stat().st_size < 40 * 2 ** 20
+        return (p.is_file() and p.suffix.lower() in IMG_TYPES and p.suffix.lower() != ".svg" and 0 < p.stat().st_size < 40 * 2 ** 20
                 and any(r in p.parents for r in IMG_ROOTS) and not any(x.startswith(".") for x in p.parts))
     except (OSError, RuntimeError, ValueError):
         return False

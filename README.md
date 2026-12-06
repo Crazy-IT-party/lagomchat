@@ -98,6 +98,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Search finds pictures by what is on them: a vision model (any OpenAI-style server, e.g. llama.cpp with a vision projector)
   describes each picture once - a sentence in English and Russian, the text on it, a kind, tags.
 - Pictures (paste, upload, camera shot), stickers (incl. Telegram pack import), GIFs, code highlighting.
+- An SVG an agent names by its full path is shown as a picture, on white; opened by itself it runs no script and loads
+  nothing (a CSP header with a sandbox). The vision model does not describe it.
 - A PDF or an HTML page an agent names by its full path goes with its message: a PDF is a card with its pages, a page is
   drawn in the history in a frame as wide as the log, with Open in a new tab and Download under it. Its scripts run in a
   sandbox with no origin of their own (the frame's and the server's CSP header, also in a tab by itself): no cookies of the

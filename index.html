@@ -223,6 +223,7 @@
   .imgs .th.stick { border: 0; border-radius: 0; background: none; min-width: 0; }   /* a sticker is its own shape: no frame behind it (the owner, #277) */
   .imgs .th.stick img { max-height: 180px; }
   .imgs .th img { display: block; width: auto; height: auto; max-width: 100%; max-height: 260px; }
+  .imgs .th img[src$=".svg"], #lb img[src$=".svg"] { background: #fff; min-width: 120px; }   /* an SVG (#4959): drawn on white, its own size or more */
   /* any language: a message and the box take their direction from the first strong letter (Arabic, Hebrew: right to left); code stays left to right */
   .msg pre, .msg code { direction: ltr; unicode-bidi: isolate; }
   .msg pre { text-align: left; }
@@ -3521,7 +3522,7 @@ let hlTick = 0;
 new MutationObserver(() => { if (!hlTick) hlTick = requestAnimationFrame(() => { hlTick = 0; hlPaint(); }); }).observe(document.documentElement, { childList: true, subtree: true });
 // message text -> html: ``` blocks as pre, `code` inline, @names in the accent colour
 // the images a message names by a path on the lab box (a bare file name after a path takes that path's folder)
-const MEDIA_EXT = 'png|jpe?g|gif|webp|mp4|webm|mov|m4v|m4a|wav|pdf|html';   // the files a message shows when it names them by a path
+const MEDIA_EXT = 'png|jpe?g|gif|webp|svg|mp4|webm|mov|m4v|m4a|wav|pdf|html';   // the files a message shows when it names them by a path
 const IMG_RE = new RegExp(String.raw`(?<![\w:.\/-])((?:\/[\w.-]+)+\/)?([\w.-]+\.(?:${MEDIA_EXT}))(?![\w])`, 'gi');
 const PATH_LINE_RE = new RegExp(String.raw`^[ \t]*(?:\/[\w.-]+)+\/[\w.-]+\.(?:${MEDIA_EXT})[ \t]*(?:\n|$)`, 'gmi');   // a line that is only such a path
 const isVideo = n => /\.(mp4|webm|mov|m4v)$/i.test(n);
