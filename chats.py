@@ -16,6 +16,7 @@
     chats.py agent-types <slug> [--on <claude,codex,cursor,pi,other>]
                                           the kinds of agent whose hello the chat takes, by what each says it runs in (none:
                                           Claude Code alone); alone: which they are
+    chats.py tg <slug> --on | --off       the chat's sync with Telegram resumed / paused (set up once by tgsync.py on)
     chats.py delete <slug>                stop it, take away its Cloudflare apps, route and DNS name and its LaunchAgent; its conf
                                           and data go to ~/.local/share/agentchat-deleted/<slug>-<time> (not erased)
     add --json to any: the answer as JSON (the page's sidebar uses it)
@@ -117,7 +118,7 @@ def title_of(c: dict) -> str:
 def listing(reg: dict) -> list[dict]:
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"]} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c)} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -404,6 +405,27 @@ def agent_types(slug: str, on: str | None) -> dict:
     return {"slug": slug, "types": c.get("agent_types") or ["claude"]}
 
 
+def tg_state(c: dict) -> str:
+    """the chat's sync with Telegram (tgsync.py): "on", "paused", or "" - not set up"""
+    try:
+        import tgsync
+        r = tgsync.paused(Path(c["conf"]))
+    except Exception:                                      # noqa: BLE001 - no conf folder: not set up
+        r = None
+    return "" if r is None else "paused" if r else "on"
+
+
+def tg(slug: str, on: bool) -> dict:
+    """the chat's sync with Telegram paused or resumed (the owner #4931); set up once by tgsync.py on, in a terminal"""
+    c = load().get(slug)
+    if not c:
+        raise Fail(f"no chat {slug!r}")
+    import tgsync
+    if tgsync.paused(Path(c["conf"]), not on) is None:
+        raise Fail(f"not synced with Telegram: set it up once in a terminal, tgsync.py on {slug} <Telegram id>")
+    return {"slug": slug, "tg": tg_state(c)}
+
+
 def main() -> None:
     a = [x for x in sys.argv[1:] if x != "--json"]
     js = "--json" in sys.argv
@@ -432,6 +454,8 @@ def main() -> None:
             r = features(a[0], a[a.index("--off") + 1] if "--off" in a and a.index("--off") + 1 < len(a) else None)
         elif cmd == "agent-types" and a:
             r = agent_types(a[0], a[a.index("--on") + 1] if "--on" in a and a.index("--on") + 1 < len(a) else None)
+        elif cmd == "tg" and len(a) > 1 and a[1] in ("--on", "--off"):
+            r = tg(a[0], a[1] == "--on")
         elif cmd == "delete" and a:
             r = delete(a[0])
         else:

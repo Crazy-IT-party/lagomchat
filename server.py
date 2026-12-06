@@ -4931,7 +4931,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
 
 
 async def api_chats(req: web.Request) -> web.Response:
-    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types,
+    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types|tg,
     title, slug} - the owner only, from this host's own page"""
     v = await need_viewer(req)
     if v["role"] != "owner":
@@ -4974,6 +4974,8 @@ async def api_chats(req: web.Request) -> web.Response:
         elif op == "agent_types" and slug:                # the kinds of agent whose hello the chat takes (the owner, #4721)
             on = q.get("on") if isinstance(q.get("on"), list) else []
             args = ["agent-types", slug, "--on", ",".join(x for x in AGENT_TYPES if x in on) or "claude"]
+        elif op == "tg" and slug:                         # the chat's sync with Telegram paused / resumed (the owner #4931)
+            args = ["tg", slug, "--on" if q.get("on") else "--off"]
         elif op in ("stop", "start", "delete") and slug:
             args = [op, slug]
             # this very chat stopped or deleted from its own page (the owner, #2264): its service going down would take the
@@ -9154,6 +9156,9 @@ async def tgsync_loop() -> None:
             elif not isinstance(x, TimeoutError):
                 with contextlib.suppress(Exception):
                     await cl.disconnect()
+        if why == "off" and cl and cl.is_connected():     # paused from the rail or taken away (#4931): no open line to Telegram
+            with contextlib.suppress(Exception):
+                await cl.disconnect()
         if why != said:
             if why != "off" or said:
                 print(f"[tgsync] {why or 'on'}", flush=True)

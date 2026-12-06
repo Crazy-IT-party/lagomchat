@@ -9,8 +9,10 @@ with a folder imported by hand before or after.
     the account    one for the whole install: .lagomchat/telegram/api.json ({"api_id", "api_hash"} of my.telegram.org) and
                    session.txt (the login), made once in a terminal by `.lagomchat/venv/bin/python tgsync.py login`; both 0600
     the chat       its config folder's tg_sync.json: {"peer": <the Telegram id of the chat>, "every": <seconds, 300 if left out>,
-                   "out": "owner" (his messages of the chat go to Telegram) or "all" (everybody's, under their name)}
-                   (`tgsync.py on <chat> <peer> [every]` writes it, `off <chat>` takes it away, `dialogs` lists the ids)
+                   "out": "owner" (his messages of the chat go to Telegram) or "all" (everybody's, under their name),
+                   "off": true - set up but paused, from the chat's menu on the rail (the owner #4931)}
+                   (`tgsync.py on <chat> <peer> [every]` writes it, `off <chat>` takes it away, `pause` / `resume <chat>` keep
+                   it and stop or start the sync, `dialogs` lists the ids)
     changed there  the last RECHECK messages are looked at again every time: an edit or a reaction made in Telegram since
                    is made here too; messages deleted there stay here
     the other way  a message written in the chat goes into the Telegram chat from the owner's account (`send`); what came so
@@ -66,9 +68,11 @@ def creds() -> tuple[dict, str] | None:
 
 def conf(conf_dir: Path) -> dict | None:
     """the chat's tg_sync.json: {"peer": int, "every": s, "out": "owner" | "all" - whose messages of the chat go to Telegram}, or
-    None: the chat is not synced"""
+    None: the chat is not synced (none, or paused: "off")"""
     try:
         c = json.loads((conf_dir / "tg_sync.json").read_text())
+        if c.get("off"):
+            return None
         return {"peer": int(c["peer"]), "every": max(60, int(c.get("every") or EVERY)), "out": "all" if c.get("out") == "all" else "owner"}
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -360,6 +364,22 @@ async def _dialogs() -> None:
             print(f"{dg.entity.id:>14}  {dg.name}")
 
 
+def paused(conf_dir: Path, off: bool | None = None) -> bool | None:
+    """the chat's sync paused (True) or going (False); None: not set up. off given: paused or resumed first (the owner #4931) -
+    the chat's server sees it within a minute, the peer and the rest stay"""
+    f = conf_dir / "tg_sync.json"
+    try:
+        c = json.loads(f.read_text())
+        int(c["peer"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if off is not None and bool(c.get("off")) != off:
+        c.pop("off", None)
+        f.write_text(json.dumps({**c, "off": True} if off else c) + "\n")
+        return off
+    return bool(c.get("off"))
+
+
 def _chat_conf(slug: str) -> Path:
     import lagomcfg
     ch = lagomcfg.load()["chats"].get(slug)
@@ -381,8 +401,11 @@ def main(a: list[str]) -> None:
     elif a[:1] == ["off"] and len(a) >= 2:
         (_chat_conf(a[1]) / "tg_sync.json").unlink(missing_ok=True)
         print(f"{a[1]}: not synced any more")
+    elif a[:1] in (["pause"], ["resume"]) and len(a) >= 2:
+        r = paused(_chat_conf(a[1]), a[0] == "pause")
+        print(f"{a[1]}: not set up: tgsync.py on" if r is None else f"{a[1]}: {'paused' if r else 'synced'}; the chat's server picks it up within a minute")
     else:
-        print(__doc__.split("\n\n")[0] + "\n\nusage: tgsync.py login | dialogs | on <chat> <peer id> [every s] [owner|all] | off <chat>")
+        print(__doc__.split("\n\n")[0] + "\n\nusage: tgsync.py login | dialogs | on <chat> <peer id> [every s] [owner|all] | off <chat> | pause <chat> | resume <chat>")
 
 
 if __name__ == "__main__":

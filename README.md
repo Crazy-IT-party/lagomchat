@@ -166,7 +166,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   under its author's name), with their pictures, videos and sounds as files, an answer as an answer; nothing comes back twice.
   What came into the chat is marked read in Telegram; your messages there that the other side has read get one view in the
   chat each. All of it at once: Telegram's own updates (a new message, an edit, a reaction, a read) start a look the moment
-  they come; the look on the schedule stays for what an update missed.
+  they come; the look on the schedule stays for what an update missed. Paused and resumed from the chat's menu on the rail
+  (Telegram, Sync with Telegram) or `tgsync.py pause` / `resume <chat>`: the Telegram chat it is tied to stays.
 - Export of a day as one page: the button right of Search asks from - till (today up to now unless changed, a day at
   most) and gives one HTML file with the pictures, the videos and the voice messages in it (their words and
   translations too), up to 150 MB: it opens in any browser with nothing beside it. A voice message over, the next one
