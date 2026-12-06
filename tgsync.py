@@ -83,7 +83,8 @@ def conf(conf_dir: Path) -> dict | None:
 def client(api: dict, ses: str):
     from telethon import TelegramClient
     from telethon.sessions import StringSession
-    return TelegramClient(StringSession(ses), api["api_id"], api["api_hash"], device_model="LagomChat sync", receive_updates=False)
+    # updates on: with receive_updates=False Telegram sends none at all and watch() never fires - every look waited for `every`
+    return TelegramClient(StringSession(ses), api["api_id"], api["api_hash"], device_model="LagomChat sync")
 
 
 def _name(ent) -> str:
