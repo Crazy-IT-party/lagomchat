@@ -111,8 +111,11 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   into the language the speaker reads captions in, kept with the message.
   The walkie-talkie screen (a button of the top bar; a phone: its "..." list) is the chat's name and one huge button
   over the whole page; while somebody else's voice comes in, the button is out of use and shows who is heard.
-- Live captions (CC button): what people say on a call is written under their cameras, in the reader's language; it can
-  also be kept as voice messages marked CC, with their translations.
+- Live translation (a button of the top bar): Captions - what people say on a call is written under their cameras, in the
+  reader's language, and can be kept as voice messages marked CC, with their translations; Voice - the others are heard
+  in the language to translate to, a male or a female voice over their own sound turned low: the listener's page cuts each
+  one's speech into phrases at its pauses and gives them to Boson AI's Higgs Realtime (a key in boson.token like the
+  ElevenLabs one, or ~/.config/boson/api_key; the page gets a 10-minute key, api/vt_token). One phrase behind the speaker.
 - YouTube links play inline (loop / playlist); Spotify "listening together".
 - Questionnaires, a calendar of events, shared scratchpads the people draw on.
 - Parcels: a tracking number of UPS, USPS, FedEx or DHL (or its tracking link, also one said in a message) becomes a card

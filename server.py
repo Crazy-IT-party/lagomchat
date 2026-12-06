@@ -5808,17 +5808,17 @@ def _cc_may(me: dict, text: str) -> bool:
     return True
 
 
-def eleven_key() -> str:
-    """The ElevenLabs key of this chat: its own (elevenlabs.token in its config folder), else the one of the whole install -
-    .lagomchat/elevenlabs.token of the working copy, else the main chat's own - so one key serves every chat (the owner, #3167)"""
-    places = [auth.CONF / "elevenlabs.token"]
+def install_key(name: str, *more: Path) -> str:
+    """A service's key of this chat: its own (<name> in its config folder), else the one of the whole install -
+    .lagomchat/<name> of the working copy, else the main chat's own - so one key serves every chat (the owner, #3167)"""
+    places = [auth.CONF / name]
     try:
         import lagomcfg
-        places.append(lagomcfg.CFG_DIR / "elevenlabs.token")
-        places += [Path(c["conf"]) / "elevenlabs.token" for c in lagomcfg.load().get("chats", {}).values() if c.get("main") and c.get("conf")]
+        places.append(lagomcfg.CFG_DIR / name)
+        places += [Path(c["conf"]) / name for c in lagomcfg.load().get("chats", {}).values() if c.get("main") and c.get("conf")]
     except Exception:                                   # a chat run by hand, with no install around it: its own key only
         pass
-    for f in places:
+    for f in [*places, *more]:
         try:
             k = f.read_text().strip()
         except OSError:
@@ -5826,6 +5826,16 @@ def eleven_key() -> str:
         if k:
             return k
     return ""
+
+
+def eleven_key() -> str:
+    return install_key("elevenlabs.token")
+
+
+def boson_key() -> str:
+    """Boson AI's key for live translation by voice (the owner, #5066): boson.token like the ElevenLabs key, else the owner's own
+    ~/.config/boson/api_key of the machine"""
+    return install_key("boson.token", Path.home() / ".config" / "boson" / "api_key")
 
 
 # speech to text of our own (the owner, #3847): stt.json {"url": "http://<box>:8001", "token": "<secret>"} in the chat's config
@@ -5950,6 +5960,40 @@ async def api_stt_token(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "token": d["token"]}, headers={"Cache-Control": "no-store"})
 
 
+BOSON_API = os.environ.get("LAGOMCHAT_BOSON_API", "https://api.boson.ai").rstrip("/")
+_vt_last: dict[str, list[float]] = {}
+
+
+async def api_vt_token(req: web.Request) -> web.Response:
+    """POST: live translation by voice (the owner, #5066) - a short-lived key of Boson AI's Realtime for one line of this person's
+    page (one per person they hear); the page talks to Boson itself, the real key never leaves the server. 12 a minute a person"""
+    v = await need_viewer(req)
+    if not _same_page(req):
+        return web.json_response({"ok": False, "error": "refused: another site's page"}, status=403)
+    if v["role"] not in ("owner", "verified"):
+        return web.json_response({"ok": False, "error": "refused"}, status=403)
+    key = boson_key()
+    if not key:
+        return web.json_response({"ok": False, "error": "off"})
+    k, now = viewer_key(v), time.time()
+    seen = _vt_last[k] = [t for t in _vt_last.get(k, []) if now - t < 60]
+    if len(seen) >= 12:
+        return web.json_response({"ok": False, "error": "too_often"}, status=429)
+    seen.append(now)
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=10)) as cs, cs.post(f"{BOSON_API}/v1/realtime/client_secrets", headers={"Authorization": f"Bearer {key}"},
+                                                                                json={"expires_after": {"seconds": 600}}) as r:
+            d = await r.json(content_type=None) if r.status == 200 else {}
+            if not str(d.get("value", "")).startswith("bai-eph-"):
+                print(f"[vt] Boson answered {r.status}", flush=True)
+                return web.json_response({"ok": False, "error": f"Boson {r.status}"})
+    except (ClientError, asyncio.TimeoutError, ValueError) as x:
+        print(f"[vt] Boson: {type(x).__name__}", flush=True)
+        return web.json_response({"ok": False, "error": "Boson is not reachable"})
+    print(f"[vt] a key for {v['name']}", flush=True)
+    return web.json_response({"ok": True, "key": d["value"]}, headers={"Cache-Control": "no-store"})
+
+
 async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     if _other_site(req):         # another site's page in the person's browser gets no feed at all, not only no say (threat model, 2026-12-02)
         refused_log(req, "other site")
@@ -6001,7 +6045,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     lo = max(start, evs[0]["id"] if evs else start)
     await ws.send_str(json.dumps({"type": "init", "seen": _seen_here(req, me), "peer": me["peer"], "sps": {str(k): {**{x: v[x] for x in ("uri", "pos", "paused")}, "age": round(time.time() - v["at"], 2)} for k, v in chat.sps.items() if time.time() - v["at"] < 6 * 3600}, "me": {k: me[k] for k in ("role", "name", "id", "task", "avatar", "signed", "enforced", "acct_name")},
                                   "presence": chat.presence(me["role"] == "owner", me),
-                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
+                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "vt": bool(boson_key()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
                                   "acks": {str(i): v for i, v in chat.acks.items() if i >= lo},
                                   "trans": {str(i): v for i, v in chat.trans.items() if chat.sees(i, start) and i not in chat.deleted},
                                   "cctr": {str(i): v for i, v in chat.cctr.items() if chat.sees(i, start)}, "cc_tr": TR.ready(),
@@ -9863,6 +9907,7 @@ def main():
     app.router.add_route("*", "/api/import", api_import)
     app.router.add_get("/api/clocks", api_clocks)
     app.router.add_post("/api/stt_token", api_stt_token)
+    app.router.add_post("/api/vt_token", api_vt_token)
     app.router.add_get("/api/stt_ws", ws_stt)
     app.router.add_get("/api/pr/diff", api_pr_diff)
     app.router.add_get("/api/pr/file", api_pr_file)
