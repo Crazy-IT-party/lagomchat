@@ -107,6 +107,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   and level meter in the settings before turning anything on; mute/deafen, per-person mute and mirroring.
 - Push to talk: hold the button and speak; the voice message carries its words (speech to text) and their translation
   into the language the speaker reads captions in, kept with the message.
+  The walkie-talkie screen (a button of the top bar; a phone: its "..." list) is the chat's name and one huge button
+  over the whole page; while somebody else's voice comes in, the button is out of use and shows who is heard.
 - Live captions (CC button): what people say on a call is written under their cameras, in the reader's language; it can
   also be kept as voice messages marked CC, with their translations.
 - YouTube links play inline (loop / playlist); Spotify "listening together".
