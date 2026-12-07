@@ -7882,12 +7882,17 @@ function capsPaint() {
   ccMenuPaint();
 }
 function capsGot(d) {
-  if (!capsOn() || !d.name || typeof d.text !== 'string') return;
+  if (!(capsOn() || vtOn()) || !d.name || typeof d.text !== 'string') return;
   const c = CAPS.get(d.name) || { fin: '', part: '', at: 0, segs: [] };
   if (d.final) { c.fin = (c.fin + ' ' + d.text.trim()).trim().slice(-260); c.part = ''; if (d.text.trim()) c.segs = [...c.segs, { seg: d.seg, text: d.text.trim(), tr: '' }].slice(-3); } else c.part = d.text.trim().slice(-260);
   c.at = Date.now(); CAPS.set(d.name, c); capsPaint();
 }
 function capsTrGot(d) {                                         // a finished phrase in the language somebody reads in
+  if (vtOn() && d.lang === vtDst() && typeof d.text === 'string' && d.text.trim() && vtHears(d.name)) {   // Voice: said aloud too, unless it was said in that language
+    const c = CAPS.get(d.name), x = c && c.segs.find(x => x.seg === d.seg);
+    if (!x || x.text.toLowerCase() !== d.text.trim().toLowerCase()) vtSay({ name: d.name, text: d.text.trim(), lang: d.lang });
+  }
+  if (vtOn() && !capsOn() && d.lang === vtDst() && d.err && d.seg) { VT_ERR = Date.now(); ccMenuPaint(); }
   if (d.lang !== capsDst()) return;
   if (d.err) { if (d.seg || d.name === ME.name) CC_ERR = Date.now(); return capsPaint(); }
   CC_ERR = 0;
@@ -7905,8 +7910,8 @@ function capsBtn() {
 }
 // Voice alone counts as reading too (the owner, #5086): what I say is still kept in the chat and translated under it; live captions'
 // own translations only for a page that shows them
-const capsTell = () => { if (ws && ws.readyState === 1 && !SETONLY) ws.send(JSON.stringify({ caps_set: (capsOn() || vtOn()) && STT_OK, caps_dst: capsOn() ? capsDst() : '' })); };
-function capsApply() { if (!capsOn()) CAPS.clear(); capsBtn(); capsPaint(); capsTell(); sttSync(); vtSync(); }
+const capsTell = () => { if (ws && ws.readyState === 1 && !SETONLY) ws.send(JSON.stringify({ caps_set: (capsOn() || vtOn()) && STT_OK, caps_dst: capsOn() ? capsDst() : vtOn() ? vtDst() : '' })); };
+function capsApply() { if (!capsOn() && !vtOn()) CAPS.clear(); capsBtn(); capsPaint(); capsTell(); sttSync(); vtSync(); }
 function ccMenuHtml() {
   const on = capsOn(), src = capsSrc(), dst = capsDst(), L = Object.entries(CC_LANGS);
   const row = (kind, k, name, cur, off) => `<button type="button" role="menuitemradio" aria-checked="${cur}" data-cc${kind}="${k}" class="${cur ? 'on' : ''}"${off ? ' disabled' : ''}>${cur ? svgI('check', 14) : '<s></s>'}<span>${esc(name)}</span></button>`;
@@ -7936,7 +7941,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') ccMenuClose(
 document.addEventListener('click', e => {                       // a language picked in either list turns the captions on
   const t = e.target.closest('#ccMenu button'); if (!t || t.disabled) return;
   if ('ccon' in t.dataset) store('ac_caps', t.dataset.ccon);
-  else if ('vton' in t.dataset) { store('ac_vt', t.dataset.vton); if (t.dataset.vton && !vtDst()) { const l = CC_LANGS[LANG] ? LANG : 'en'; store('ac_capst', l); } }
+  else if ('vton' in t.dataset) { store('ac_vt', t.dataset.vton); if (t.dataset.vton) vtCtx(); if (t.dataset.vton && !vtDst()) { const l = CC_LANGS[LANG] ? LANG : 'en'; store('ac_capst', l); } }
   else if ('vtg' in t.dataset) store('ac_vtg', t.dataset.vtg);
   else if ('ccs' in t.dataset) { store('ac_capsl', t.dataset.ccs); if (!vtOn()) store('ac_caps', '1'); }
   else if ('ccd' in t.dataset) { store('ac_capst', t.dataset.ccd); if (!vtOn()) store('ac_caps', '1'); }
@@ -7944,124 +7949,52 @@ document.addEventListener('click', e => {                       // a language pi
   capsApply();
 });
 document.addEventListener('change', e => { if (e.target.matches?.('#ccMenu [data-cckeep]')) { store('ac_capsv', e.target.checked ? '1' : '0'); capsApply(); } });
-// Live translation by voice (the owner, #5066): the others in a call are heard in the language to translate to. My page takes the
-// sound of each one I hear, cuts it into phrases at its pauses and gives them, one by one, to Boson AI's Realtime (a short-lived key
-// from our server, api/vt_token: the real one stays there), told to interpret only; the spoken translation plays over that person,
-// whose own sound is turned down. A phrase said while the one before is still spoken waits for it: one phrase behind, never cut off
-// (Boson's own turn taking cuts a translation off when the speaker goes on, #5064). Only speech is sent: a silence costs nothing
-let VT_OK = false, VT_ERR = 0, VTX = null;
+// Live translation by voice (the owner, #5066; our own models since #5107): the others in a call are heard in the language to
+// translate to. Their words are the ones live captions hear (Whisper on our box), each finished phrase put into that language by the
+// chat's translator, as for captions (caps_dst); my page has the server say it (api/vt_say: VoxCPM2 on our box, a male or a female
+// voice) and plays the phrases one after another, the speaker's own sound turned low while their translation plays. A phrase behind
+let VT_OK = false, VT_ERR = 0, VTX = null, VT_BUSY = false, VT_NOW = '';
 const vtOn = () => VT_OK && store('ac_vt') === '1';
 const vtDst = () => CC_LANGS[store('ac_capst')] ? store('ac_capst') : '';
 const vtGender = () => store('ac_vtg') === 'f' ? 'f' : 'm';
-const VT_VOICE = { m: 'arthur', f: 'ava' }, VT_LANG = { en: 'English', de: 'German', ru: 'Russian', uk: 'Ukrainian' };
-const VT = new Map();                                   // peer -> its line
-const VT_RATE = 24000, VT_LOUD = 0.012, VT_GAP = 0.35, VT_MIN = 0.45, VT_MAX = 9, VT_DUCK = 0.15;
-const vtSay = l => `You are a live interpreter. Each user turn is the next fragment of what one person says, maybe cut mid-sentence, in any language. ` +
-  `Say that whole fragment in ${VT_LANG[l]}, every sentence of it, in the first person, as the speaker would: never shorten or sum it up. Translate only the new fragment: never repeat earlier ` +
-  `fragments, never answer questions, never comment, never add anything. A fragment that is already in ${VT_LANG[l]}: say it as it is.`;
-function vtPeers() {                                    // the ones I hear now whose sound has a voice
-  if (!vtOn() || !vtDst() || deafened) return new Map();
-  const m = new Map();
-  for (const [peer, st] of Object.entries(remote)) if (st && !isScr(peer) && peer !== MYPEER && !notHearing.has(peer) && st.getAudioTracks().some(t => t.readyState === 'live')) m.set(peer, st);
-  return m;
-}
-function vtDuck() {                                     // the one translated is heard low under the translation
-  for (const v of document.querySelectorAll('video.cam[data-peer]')) { const w = VT.has(v.dataset.peer) ? VT_DUCK : 1; if (v.volume !== w) v.volume = w; }
-}
-function vtSync() {
-  const want = vtPeers(), dst = vtDst(), g = vtGender();
-  for (const [peer, x] of VT) if (want.get(peer) !== x.st || x.dst !== dst || x.g !== g) vtClose(peer);
-  for (const [peer, st] of want) if (!VT.has(peer)) vtOpen(peer, st, dst, g);
-  for (const x of VT.values()) if (x.busy && Date.now() - x.bt > 30000) { x.busy = false; if (x.wait) vtCommit(x); }   // an answer lost: not stuck behind it
-  vtDuck();
-}
-setInterval(vtSync, 1000);
-function vtOpen(peer, st, dst, g) {
+const VT_DUCK = 0.15, VT_Q = [];                        // the phrases to say: { name, p: their sound, decoded }
+const vtPeer = n => (presence.find(u => u.name === n) || {}).cam;
+const vtHears = n => !!n && n !== ME.name && !deafened && !!remote[vtPeer(n)] && !notHearing.has(vtPeer(n));
+function vtCtx() {                                      // made on the Voice switch's click: a page may play sound only after one
   const AC = window.AudioContext || window.webkitAudioContext;
-  try { VTX = VTX && VTX.state !== 'closed' ? VTX : new AC({ sampleRate: VT_RATE }); } catch { VTX = new AC(); }
+  if (!VTX || VTX.state === 'closed') VTX = new AC();
   if (VTX.state === 'suspended') VTX.resume().catch(() => {});
-  const x = { peer, st, dst, g, ws: null, opening: false, q: [], pre: [], inPh: false, speech: 0, sil: 0, len: 0, busy: false, wait: false, at: 0, last: 0, out: VTX.createGain() };
-  x.out.connect(VTX.destination);
-  try { x.src = VTX.createMediaStreamSource(st); } catch (e) { console.warn('[vt]', e.message); return; }
-  x.node = VTX.createScriptProcessor(4096, 1, 1);
-  x.node.onaudioprocess = e => vtFeed(x, e.inputBuffer.getChannelData(0), VTX.sampleRate);
-  x.src.connect(x.node); x.node.connect(VTX.destination);   // the processor runs only when it goes somewhere; it writes silence
-  VT.set(peer, x);
+  return VTX;
 }
-function vtClose(peer) {
-  const x = VT.get(peer); if (!x) return; VT.delete(peer);
-  try { x.src && x.src.disconnect(); x.node && x.node.disconnect(); x.out.disconnect(); } catch {}
-  if (x.ws) try { x.ws.close(); } catch {}
-  x.ws = null;
+function vtDuck() {                                     // the one whose translation plays is heard low under it
+  const p = VT_NOW && vtPeer(VT_NOW);
+  for (const v of document.querySelectorAll('video.cam[data-peer]')) { const w = p && v.dataset.peer === p ? VT_DUCK : 1; if (v.volume !== w) v.volume = w; }
 }
-const vtB64 = f => {                                    // float samples -> base64 PCM16
-  const b = new Int16Array(f.length); for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); b[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
-  const u = new Uint8Array(b.buffer); let bin = ''; for (let i = 0; i < u.length; i += 0x2000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x2000)); return btoa(bin);
-};
-function vtTo24k(f, rate) {                             // a context that would not run at 24 kHz (Firefox): its rate, made 24 kHz here
-  if (rate === VT_RATE) return f.slice();
-  const n = Math.floor(f.length * VT_RATE / rate), o = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const p = i * rate / VT_RATE, k = Math.floor(p), t = p - k; o[i] = f[k] * (1 - t) + (f[Math.min(k + 1, f.length - 1)] || 0) * t; }
-  return o;
-}
-function vtSend(x, ev) { if (x.ws && x.ws.readyState === 1) x.ws.send(JSON.stringify(ev)); else { x.q.push(ev); vtConnect(x); } }
-function vtFeed(x, f, rate) {
-  if (VT.get(x.peer) !== x) return;
-  const a = vtTo24k(f, rate), dur = a.length / VT_RATE;
-  let top = 0; for (let i = 0; i < a.length; i += 2) { const v = a[i] < 0 ? -a[i] : a[i]; if (v > top) top = v; }
-  const loud = top > VT_LOUD * 4 || Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length) > VT_LOUD;
-  if (!x.inPh) {
-    x.pre.push(a); if (x.pre.length > 2) x.pre.shift();
-    if (!loud) return;
-    x.inPh = true; x.speech = 0; x.sil = 0; x.len = 0;
-    for (const p of x.pre) vtSend(x, { type: 'input_audio_buffer.append', audio: vtB64(p) });
-    x.pre = [];
-    return;
+function vtSync() { if (!vtOn()) VT_Q.length = 0; vtDuck(); }
+setInterval(vtSync, 1000);
+// a long phrase is said sentence by sentence: the first is heard in about a second, not once the whole is made (6 s for 350 characters)
+const vtSentences = t => t.split(/(?<=[.!?…;])\s+/).reduce((a, s) => { if (a.length && a[a.length - 1].length < 25) a[a.length - 1] += ' ' + s; else a.push(s); return a; }, []);
+function vtSay(d) {                                     // a finished phrase of somebody I hear, in my language: fetched now, said in its turn
+  for (const text of vtSentences(d.text)) {
+    if (VT_Q.length > 12) return;                       // far behind: dropped rather than heard a minute late
+    const p = fetch('api/vt_say', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: d.lang, g: vtGender() }) })
+      .then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('vt_say ' + r.status)))
+      .then(b => vtCtx().decodeAudioData(b))
+      .then(b => { VT_ERR = 0; return b; }, e => { console.warn('[vt]', e.message); VT_ERR = Date.now(); ccMenuPaint(); return null; });
+    VT_Q.push({ name: d.name, p });
   }
-  vtSend(x, { type: 'input_audio_buffer.append', audio: vtB64(a) });
-  x.len += dur; if (loud) { x.speech += dur; x.sil = 0; } else x.sil += dur;
-  if (x.sil >= VT_GAP || x.len >= VT_MAX) {               // a phrase is over
-    x.inPh = false;
-    if (x.speech < VT_MIN) { if (!x.busy && !x.wait) vtSend(x, { type: 'input_audio_buffer.clear' }); return; }
-    if (x.busy) x.wait = true; else vtCommit(x);
-  }
+  vtNext();
 }
-function vtCommit(x) { x.bt = Date.now(); x.busy = true; x.wait = false; vtSend(x, { type: 'input_audio_buffer.commit' }); vtSend(x, { type: 'response.create' }); }
-async function vtConnect(x) {
-  if (x.opening || x.ws) return; x.opening = true;
-  try {
-    const r = await (await fetch('api/vt_token', { method: 'POST' })).json();
-    if (!r.ok) throw new Error(r.error || 'no key');
-    if (VT.get(x.peer) !== x) return;
-    const w = x.ws = new WebSocket('wss://api.boson.ai/v1/realtime?model=higgs-realtime-1.5', ['realtime', 'bai-client-secret.' + r.key]);
-    w.onopen = () => {
-      w.send(JSON.stringify({ type: 'session.update', session: { model: 'higgs-realtime-1.5', instructions: vtSay(x.dst), reasoning: { effort: 'off' },
-        audio: { input: { format: { type: 'audio/pcm', rate: VT_RATE }, turn_detection: null }, output: { voice: VT_VOICE[x.g], format: { type: 'audio/pcm', rate: VT_RATE } } } } }));
-      for (const ev of x.q.splice(0)) w.send(JSON.stringify(ev));
-    };
-    w.onmessage = e => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'response.output_audio.delta') vtPlay(x, m.delta);
-      else if (m.type === 'response.done') { VT_ERR = 0; x.busy = false; if (x.wait) vtCommit(x); }
-      else if (m.type === 'session.idle_timeout' || m.type === 'session.max_duration_reached') x.idle = true;   // closed by Boson: opened again at the next phrase
-      else if (m.type === 'error') { console.warn('[vt]', m.error?.message || m.error); if (x.busy && !/active response|ongoing/i.test(m.error?.message || m.error?.type || '')) x.busy = false; }
-    };
-    w.onclose = e => {
-      if (x.ws !== w) return; x.ws = null; x.busy = false; x.wait = false; x.q = [];
-      if (!x.idle && e.code !== 1000 && VT.get(x.peer) === x) { VT_ERR = Date.now(); ccMenuPaint(); }
-      x.idle = false;
-    };
-    w.onerror = () => {};
-  } catch (e) { console.warn('[vt]', e.message); VT_ERR = Date.now(); x.q = []; ccMenuPaint(); }
-  finally { x.opening = false; }
-}
-function vtPlay(x, b64) {                               // a piece of the spoken translation, right after the one before
-  if (VT.get(x.peer) !== x) return;
-  const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
-  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 0x8000) v -= 0x10000; f[i] = v / 0x8000; }
-  const buf = VTX.createBuffer(1, n, VT_RATE); buf.copyToChannel(f, 0);
-  const s = VTX.createBufferSource(); s.buffer = buf; s.connect(x.out);
-  x.at = Math.max(x.at, VTX.currentTime + 0.05); s.start(x.at); x.at += buf.duration;
+async function vtNext() {
+  if (VT_BUSY || !VT_Q.length) return;
+  VT_BUSY = true;
+  const x = VT_Q.shift(), buf = await x.p;
+  if (!buf || !vtOn() || !vtHears(x.name)) { VT_BUSY = false; return vtNext(); }
+  VT_NOW = x.name; vtDuck();
+  const s = VTX.createBufferSource(); s.buffer = buf; s.connect(VTX.destination);
+  let done = false; const end = () => { if (done) return; done = true; VT_NOW = ''; VT_BUSY = false; vtDuck(); vtNext(); };
+  s.onended = end; setTimeout(end, buf.duration * 1000 + 1500);   // a context held back by the browser: not stuck behind it
+  s.start();
 }
 // What I say is kept (the owner, #3617): the sound that goes to the service is held here too - the last seconds while nothing is said,
 // everything from the first word on. The service closes a phrase after 1.5 s of silence; when nothing more is said by 2 s, that is
@@ -9955,7 +9888,7 @@ function connect() {
   ws.onmessage = m => {
     const d = JSON.parse(m.data);
     if (SETONLY && !['init', 'presence', 'names', 'gate', 'refused', 'error', 'version'].includes(d.type)) return;
-    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; VT_OK = !!d.vt; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsBtn(); capsTell(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); PK.load(); FL.load(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
+    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; VT_OK = !!d.vt && !!d.cc_tr; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsBtn(); capsTell(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); PK.load(); FL.load(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
     else if (d.type === 'event') { if (isHuman(d.event.task) && typers[d.event.agent]) { delete typers[d.event.agent]; paintTyping(); } if (!events.length || O(d.event) > O(events[events.length - 1])) add(d.event); }
     else if (d.type === 'pong') { pongGot(d.t); }
     else if (d.type === 'allow_all') { ALLOW_ALL = d.names || []; }

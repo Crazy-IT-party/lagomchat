@@ -1381,15 +1381,15 @@ class Chat:
             await self.tell_seers(e["id"], {"type": "cctr", "id": e["id"], "lang": dst, "text": out})
 
     async def vt_voice(self, e: dict, src: str, dst: str, g: str) -> None:
-        """the voice translation of a kept phrase (the owner, #5093): what Boson's Realtime says for it in `dst`, as a listener with
-        Voice on hears it (the same model, words and voice), kept beside the original's sound and shown under the message: one can
-        hear what the translator made of it. Kept with its words' translations, as "voice:<lang>" -> the sound's path"""
+        """the voice translation of a kept phrase (the owner, #5093): its words in `dst` said by the voice a listener with Voice on
+        hears (the same translator, model and voice), kept beside the original's sound and shown under the message: one can hear
+        what Voice made of it. Kept with its words' translations, as "voice:<lang>" -> the sound's path"""
         m = re.match(r"^\s*((?:/[\w.\-]+)+\.(?:m4a|wav))", e["text"])
         p = Path(m.group(1)) if m else None
         if not p or not p.is_file() or UPLOADS.resolve() not in p.resolve().parents:
             return
-        async with VT_SEM:
-            out = await vt_speak(p, src, dst, g)
+        words = await TR.tr(e["text"].split("\n", 1)[1].strip(), src, dst)
+        out = await vt_keep(p, words, dst, g) if words else ""
         if not out or e["id"] in self.deleted:
             return
         k = "voice:" + dst
@@ -5851,10 +5851,17 @@ def eleven_key() -> str:
     return install_key("elevenlabs.token")
 
 
-def boson_key() -> str:
-    """Boson AI's key for live translation by voice (the owner, #5066): boson.token like the ElevenLabs key, else the owner's own
-    ~/.config/boson/api_key of the machine"""
-    return install_key("boson.token", Path.home() / ".config" / "boson" / "api_key")
+def tts_conf() -> dict:
+    """live translation by voice of our own (the owner, #5107): tts.json {"url": "http://<box>:8124", "token": "<secret>"} in the
+    chat's config folder or .lagomchat/ - the vtts service (text in, speech out); with none, Voice is off"""
+    for f in (auth.CONF / "tts.json", _install_file("tts.json")):
+        try:
+            c = json.loads(f.read_text()) if f and f.is_file() else None
+        except (OSError, ValueError):
+            c = None
+        if isinstance(c, dict) and re.match(r"https?://", str(c.get("url") or "")):
+            return c
+    return {}
 
 
 # speech to text of our own (the owner, #3847): stt.json {"url": "http://<box>:8001", "token": "<secret>"} in the chat's config
@@ -5979,132 +5986,91 @@ async def api_stt_token(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "token": d["token"]}, headers={"Cache-Control": "no-store"})
 
 
-BOSON_API = os.environ.get("LAGOMCHAT_BOSON_API", "https://api.boson.ai").rstrip("/")
+VT_SEM = asyncio.Semaphore(2)                          # phrases said by our voice model at once (it does one at a time itself)
 _vt_last: dict[str, list[float]] = {}
+_vt_memo: dict[tuple, bytes] = {}                      # (text, lang, voice) -> its wav: every listener of one phrase gets the same
+_vt_wait: dict[tuple, asyncio.Future] = {}
 
 
-VT_SEM = asyncio.Semaphore(2)                          # kept phrases said again by Boson: two at a time
-VT_VOICES = {"m": "arthur", "f": "ava"}
-VT_RATE = 24000
-
-
-def vt_instructions(dst: str) -> str:
-    """what Boson's Realtime is told: the page's vtSay, word for word (index.html)"""
-    lang = CC_LANGS[dst]
-    return (f"You are a live interpreter. Each user turn is the next fragment of what one person says, maybe cut mid-sentence, in any language. "
-            f"Say that whole fragment in {lang}, every sentence of it, in the first person, as the speaker would: never shorten or sum it up. "
-            f"Translate only the new fragment: never repeat earlier fragments, never answer questions, never comment, never add anything. "
-            f"A fragment that is already in {lang}: say it as it is.")
-
-
-def vt_cuts(pcm: bytes, most: float = 9.0) -> list[bytes]:
-    """a phrase in pieces of at most `most` s, as the page gives them: each cut at the quietest tenth of a second of its last three"""
-    import array
-    a, n, out = array.array("h", pcm), int(VT_RATE * most), []
-    step = VT_RATE // 10
-    while len(a) > n:
-        best, at = None, n
-        for i in range(n - 3 * VT_RATE, n - step + 1, step):
-            e = sum(abs(x) for x in a[i:i + step:8])
-            if best is None or e < best:
-                best, at = e, i + step // 2
-        out.append(a[:at].tobytes())
-        a = a[at:]
-    out.append(a.tobytes())
-    return [x for x in out if len(x) >= VT_RATE * 2 * 0.3]
-
-
-async def vt_speak(src_file: Path, src: str, dst: str, g: str) -> str:
-    """the sound of `src_file` said in `dst` by Boson's Realtime: the path of an m4a beside it, "" when none came"""
-    key = boson_key()
-    if not key:
-        return ""
+async def vt_wav(text: str, lang: str, g: str) -> bytes:
+    """`text` spoken in `lang` by our own voice model (tts.json, the vtts service), a male or a female voice: a wav, b"" when none"""
+    c, text = tts_conf(), " ".join(text.split())[:600]
+    if not c or not text or lang not in CC_LANGS:
+        return b""
+    k = (text, lang, "f" if g == "f" else "m")
+    if k in _vt_memo:
+        return _vt_memo[k]
+    if k in _vt_wait:
+        return await asyncio.shield(_vt_wait[k])
+    fut = _vt_wait[k] = asyncio.get_running_loop().create_future()
+    wav, t0 = b"", time.time()
     try:
-        pr = await asyncio.create_subprocess_exec(FFMPEG, "-nostdin", "-loglevel", "error", "-i", str(src_file), "-f", "s16le", "-ac", "1",
-                                                  "-ar", str(VT_RATE), "-", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        pcm, _ = await asyncio.wait_for(pr.communicate(), timeout=30)
-    except (OSError, asyncio.TimeoutError) as x:
-        print(f"[vt] ffmpeg: {x!r}", flush=True)
+        async with VT_SEM, ClientSession(timeout=ClientTimeout(total=30)) as cs, cs.post(
+                c["url"].rstrip("/") + "/say", json={"text": text, "lang": lang, "g": k[2]},
+                headers={"Authorization": f"Bearer {c.get('token', '')}"}) as r:
+            if r.status == 200 and r.content_type == "audio/wav":
+                wav = await r.read()
+            else:
+                print(f"[vt] the voice model answered {r.status}", flush=True)
+    except (ClientError, asyncio.TimeoutError, OSError) as x:
+        print(f"[vt] the voice model: {type(x).__name__}", flush=True)
+    finally:
+        _vt_wait.pop(k, None)
+        fut.set_result(wav)
+    if wav:
+        _vt_memo[k] = wav
+        while len(_vt_memo) > 40:
+            _vt_memo.pop(next(iter(_vt_memo)))
+        print(f"[vt] {lang}-{k[2]}: {len(text)} chars said in {time.time() - t0:.1f} s", flush=True)
+    return wav
+
+
+async def vt_keep(src_file: Path, words: str, dst: str, g: str) -> str:
+    """the voice translation of a kept phrase (#5093): what Voice says for it, an m4a beside the original's sound; "" when none"""
+    wav = await vt_wav(words, dst, g)
+    if not wav:
         return ""
-    said: list[bytes] = []
-    t0 = time.time()
-    try:
-        async with ClientSession(timeout=ClientTimeout(total=120)) as cs, cs.ws_connect(
-                f"{BOSON_API.replace('https://', 'wss://', 1)}/v1/realtime?model=higgs-realtime-1.5",
-                headers={"Authorization": f"Bearer {key}"}, max_msg_size=2 ** 24, heartbeat=20) as ws:
-            await ws.send_json({"type": "session.update", "session": {
-                "model": "higgs-realtime-1.5", "instructions": vt_instructions(dst), "reasoning": {"effort": "off"},
-                "audio": {"input": {"format": {"type": "audio/pcm", "rate": VT_RATE}, "turn_detection": None},
-                          "output": {"voice": VT_VOICES.get(g, "arthur"), "format": {"type": "audio/pcm", "rate": VT_RATE}}}}})
-            for piece in vt_cuts(pcm):
-                for i in range(0, len(piece), VT_RATE // 5 * 2):                 # 200 ms at a time
-                    await ws.send_json({"type": "input_audio_buffer.append", "audio": base64.b64encode(piece[i:i + VT_RATE // 5 * 2]).decode()})
-                await ws.send_json({"type": "input_audio_buffer.commit"})
-                await ws.send_json({"type": "response.create"})
-                got = b""
-                while True:
-                    msg = await asyncio.wait_for(ws.receive(), timeout=40)
-                    if msg.type != WSMsgType.TEXT:
-                        raise ClientError(f"closed: {msg.type.name} {ws.close_code}")
-                    d = json.loads(msg.data)
-                    if d.get("type") == "response.output_audio.delta":
-                        got += base64.b64decode(d.get("delta") or "")
-                    elif d.get("type") == "error":
-                        print(f"[vt] Boson: {str(d.get('error'))[:200]}", flush=True)
-                    elif d.get("type") == "response.done":
-                        break
-                if got:
-                    said.append(got)
-    except (ClientError, asyncio.TimeoutError, OSError, ValueError) as x:
-        print(f"[vt] voice of {src_file.name}: {type(x).__name__}: {str(x)[:120]}", flush=True)
-    if not said:
-        return ""
-    gap = b"\0" * (VT_RATE * 2 // 5)                                          # 0.4 s between the pieces
-    raw = gap.join(said)
     out = src_file.with_name(f"{src_file.stem}-vt-{dst}.m4a")
     try:
-        pr = await asyncio.create_subprocess_exec(FFMPEG, "-nostdin", "-y", "-loglevel", "error", "-f", "s16le", "-ac", "1", "-ar", str(VT_RATE),
-                                                  "-i", "-", "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", str(out),
-                                                  stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        _, err = await asyncio.wait_for(pr.communicate(raw), timeout=60)
+        pr = await asyncio.create_subprocess_exec(FFMPEG, "-nostdin", "-y", "-loglevel", "error", "-i", "-", "-ac", "1", "-c:a", "aac", "-b:a", "48k",
+                                                  "-movflags", "+faststart", str(out), stdin=asyncio.subprocess.PIPE,
+                                                  stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await asyncio.wait_for(pr.communicate(wav), timeout=60)
     except (OSError, asyncio.TimeoutError) as x:
         print(f"[vt] ffmpeg: {x!r}", flush=True)
         return ""
     if pr.returncode != 0 or not out.exists():
         print(f"[vt] ffmpeg failed: {err.decode(errors='replace')[-200:]}", flush=True)
         return ""
-    print(f"[vt] {src_file.name} -> {dst} ({src or 'any'}): {len(raw) / VT_RATE / 2:.1f} s of voice in {time.time() - t0:.1f} s", flush=True)
     return str(out)
 
 
-async def api_vt_token(req: web.Request) -> web.Response:
-    """POST: live translation by voice (the owner, #5066) - a short-lived key of Boson AI's Realtime for one line of this person's
-    page (one per person they hear); the page talks to Boson itself, the real key never leaves the server. 12 a minute a person"""
+async def api_vt_say(req: web.Request) -> web.Response:
+    """POST {text, lang, g}: live translation by voice (the owner, #5066, our own models since #5107) - a translated phrase of
+    live captions, spoken: the wav. The chat's page only, for a person signed in; 60 a minute a person"""
     v = await need_viewer(req)
     if not _same_page(req):
         return web.json_response({"ok": False, "error": "refused: another site's page"}, status=403)
     if v["role"] not in ("owner", "verified"):
         return web.json_response({"ok": False, "error": "refused"}, status=403)
-    key = boson_key()
-    if not key:
-        return web.json_response({"ok": False, "error": "off"})
+    if not tts_conf():
+        return web.json_response({"ok": False, "error": "off"}, status=404)
+    try:
+        q = await req.json()
+        text, lang, g = str(q.get("text") or ""), str(q.get("lang") or ""), str(q.get("g") or "")
+    except (ValueError, AttributeError):
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
+    if not text.strip() or len(text) > 2000 or lang not in CC_LANGS:
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
     k, now = viewer_key(v), time.time()
     seen = _vt_last[k] = [t for t in _vt_last.get(k, []) if now - t < 60]
-    if len(seen) >= 12:
+    if len(seen) >= 60:
         return web.json_response({"ok": False, "error": "too_often"}, status=429)
     seen.append(now)
-    try:
-        async with ClientSession(timeout=ClientTimeout(total=10)) as cs, cs.post(f"{BOSON_API}/v1/realtime/client_secrets", headers={"Authorization": f"Bearer {key}"},
-                                                                                json={"expires_after": {"seconds": 600}}) as r:
-            d = await r.json(content_type=None) if r.status == 200 else {}
-            if not str(d.get("value", "")).startswith("bai-eph-"):
-                print(f"[vt] Boson answered {r.status}", flush=True)
-                return web.json_response({"ok": False, "error": f"Boson {r.status}"})
-    except (ClientError, asyncio.TimeoutError, ValueError) as x:
-        print(f"[vt] Boson: {type(x).__name__}", flush=True)
-        return web.json_response({"ok": False, "error": "Boson is not reachable"})
-    print(f"[vt] a key for {v['name']}", flush=True)
-    return web.json_response({"ok": True, "key": d["value"]}, headers={"Cache-Control": "no-store"})
+    wav = await vt_wav(text, lang, g)
+    if not wav:
+        return web.json_response({"ok": False, "error": "the voice model does not answer"}, status=502)
+    return web.Response(body=wav, content_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 async def ws_watch(req: web.Request) -> web.WebSocketResponse:
@@ -6158,7 +6124,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     lo = max(start, evs[0]["id"] if evs else start)
     await ws.send_str(json.dumps({"type": "init", "seen": _seen_here(req, me), "peer": me["peer"], "sps": {str(k): {**{x: v[x] for x in ("uri", "pos", "paused")}, "age": round(time.time() - v["at"], 2)} for k, v in chat.sps.items() if time.time() - v["at"] < 6 * 3600}, "me": {k: me[k] for k in ("role", "name", "id", "task", "avatar", "signed", "enforced", "acct_name")},
                                   "presence": chat.presence(me["role"] == "owner", me),
-                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "vt": bool(boson_key()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
+                                  "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "vt": bool(tts_conf()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
                                   "acks": {str(i): v for i, v in chat.acks.items() if i >= lo},
                                   "trans": {str(i): v for i, v in chat.trans.items() if chat.sees(i, start) and i not in chat.deleted},
                                   "cctr": {str(i): v for i, v in chat.cctr.items() if chat.sees(i, start)}, "cc_tr": TR.ready(),
@@ -6535,7 +6501,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
             if tq is not None:
                 asyncio.create_task(chat.cc_tr(e, tl, str(tq.get("to") or "")))
                 vt = tq.get("vt")
-                if cc and vt in CC_LANGS and vt != tl and boson_key():          # Voice was on: its translation by voice kept too (#5093)
+                if cc and vt in CC_LANGS and vt != tl and tts_conf():          # Voice was on: its translation by voice kept too (#5093)
                     asyncio.create_task(chat.vt_voice(e, tl, vt, "f" if tq.get("g") == "f" else "m"))
     finally:
         chat.watchers.discard(ws)
@@ -10023,7 +9989,7 @@ def main():
     app.router.add_route("*", "/api/import", api_import)
     app.router.add_get("/api/clocks", api_clocks)
     app.router.add_post("/api/stt_token", api_stt_token)
-    app.router.add_post("/api/vt_token", api_vt_token)
+    app.router.add_post("/api/vt_say", api_vt_say)
     app.router.add_get("/api/stt_ws", ws_stt)
     app.router.add_get("/api/pr/diff", api_pr_diff)
     app.router.add_get("/api/pr/file", api_pr_file)

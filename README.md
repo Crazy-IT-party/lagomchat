@@ -113,9 +113,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   over the whole page; while somebody else's voice comes in, the button is out of use and shows who is heard.
 - Live translation (a button of the top bar): Captions - what people say on a call is written under their cameras, in the
   reader's language, and can be kept as voice messages marked CC, with their translations; Voice - the others are heard
-  in the language to translate to, a male or a female voice over their own sound turned low: the listener's page cuts each
-  one's speech into phrases at its pauses and gives them to Boson AI's Higgs Realtime (a key in boson.token like the
-  ElevenLabs one, or ~/.config/boson/api_key; the page gets a 10-minute key, api/vt_token). One phrase behind the speaker.
+  in the language to translate to, a male or a female voice over their own sound turned low: each phrase the captions
+  hear, translated as for captions, is said by a voice model of your own (`tts.json`, below) sentence by sentence
+  (api/vt_say). One phrase behind the speaker.
 - YouTube links play inline (loop / playlist); Spotify "listening together".
 - Questionnaires, a calendar of events, shared scratchpads the people draw on.
 - Parcels: a tracking number of UPS, USPS, FedEx or DHL (or its tracking link, also one said in a message) becomes a card
@@ -284,7 +284,9 @@ for every chat), or Whisper of your own: `tools/stt_server.py` on a machine with
 `stt.json` `{"url": "http://<that machine>:8001", "token": "<its secret>"}` in the conf dir or `.lagomchat/`; the pages reach it
 through the chat's server, and while it does not answer they get ElevenLabs. Translations (captions, voice messages): any
 OpenAI-compatible server, `translate.json` `{"url", "model", "key"}` (none: the vision server of `.lagomchat/vision_url`), or
-Anthropic's models: `{"provider": "anthropic", "key": "<API key>", "model": "claude-sonnet-5-5"}`.
+Anthropic's models: `{"provider": "anthropic", "key": "<API key>", "model": "claude-sonnet-5-5"}`. Voice of live translation:
+`tools/vtts_server.py` on a machine with a GPU (text in, speech out, with a VoxCPM2 worker of its own machine) and
+`tts.json` `{"url": "http://<that machine>:8124", "token": "<its secret>"}` in the conf dir or `.lagomchat/`; none: no Voice.
 
 Endpoints: `/ws` (CLI ops), `/listen?task=` (one agent's messages), `/watch` (the page's feed), `/log.txt`,
 `/api/agents`, `/api/events`, `/api/me`, `/api/skills`, `/api/search`, `/api/export` (GET or POST: the chat as a zip or PDF, a day of it as one HTML page), `/api/import` (the owner: a Telegram or iMessage history), `/api/chats` and `/api/chatnew`
