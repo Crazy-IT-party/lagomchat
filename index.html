@@ -149,10 +149,11 @@
   .compose.drag #msg { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
   #msg { flex: 1; min-width: 0; font: 15px/20px "Fira Sans", system-ui, sans-serif; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; max-height: min(40vh, 160px); min-height: 20px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; box-sizing: content-box; }
   #msg:focus { outline: none; border-color: var(--accent); }
-  /* on a computer the box is as tall as the buttons by it (one line; it grows to eight, then scrolls) and not wider than a comfortable line */
-  @media not (max-width: 52rem) { #msg { flex: 1 1 0; max-width: 56rem; } .compose { justify-content: center; align-items: center; padding-right: calc(9px + var(--side-w, 0px)); }
-    /* the reply quote, attachments and typing line: a whole row each (above the box), their content as wide as box + buttons */
-    .typing, .rp, .att { flex: 0 0 auto; box-sizing: border-box; width: min(100%, 56rem + 150px); margin-inline: max(0px, (100% - 56rem - 150px) / 2); } }
+  /* on a computer the box is as tall as the buttons by it (one line; it grows to eight, then scrolls) and takes the whole width of
+     the bottom panel, the buttons at its end (the owner, #5135: not the width of the log above it) */
+  @media not (max-width: 52rem) { #msg { flex: 1 1 0; } .compose { align-items: center; }
+    /* the reply quote, attachments and typing line: a whole row each (above the box) */
+    .typing, .rp, .att { flex: 0 0 auto; box-sizing: border-box; width: 100%; } }
   #msg.empty::before { content: attr(data-ph); color: var(--muted); pointer-events: none; }
   .tk-m { color: var(--muted); }
   .tk-c, .msg code { font: 13px/1.4 "JetBrains Mono", ui-monospace, monospace; background: rgba(127,127,127,.18); border-radius: 4px; padding: 1px 4px; }
@@ -1893,7 +1894,6 @@
     .side-left aside > section:not([hidden]) ~ section .sortline { padding-left: 0; }
     .side-left #rail { order: 1; border-left: 0; border-right: 1px solid var(--line); }
     .side-left aside { order: 1; }
-    .side-left .compose { padding-right: 20px; padding-left: calc(9px + var(--side-w, 0px)); }
   }
   /* a phone: the settings open, the chat behind them does not scroll; the settings' own end does not pass the swipe on (the owner, #548) */
   @media (max-width: 52rem) {
