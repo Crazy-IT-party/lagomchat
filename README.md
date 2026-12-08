@@ -111,11 +111,14 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   into the language the speaker reads captions in, kept with the message.
   The walkie-talkie screen (a button of the top bar; a phone: its "..." list) is the chat's name and one huge button
   over the whole page; while somebody else's voice comes in, the button is out of use and shows who is heard.
-- Live translation (a button of the top bar): Captions - what people say on a call is written under their cameras, in the
-  reader's language, and can be kept as voice messages marked CC, with their translations; Voice - the others are heard
-  in the language to translate to, a male or a female voice over their own sound turned low: each phrase the captions
-  hear, translated as for captions, is said by a voice model of your own (`tts.json`, below) sentence by sentence
-  (api/vt_say). One phrase behind the speaker.
+- Live translation, asked for by the listener, of one person: the button on another person's card turns on, for you
+  alone, their captions - what they say on a call written under the cameras, as said or in your language - or the
+  captions and their voice translated: they are heard in your language, a male or a female voice over their own sound
+  turned low, each phrase said by a voice model of your own (`tts.json`, below) sentence by sentence (api/vt_say), one
+  phrase behind the speaker. A person is transcribed only while somebody reads them, and each phrase is translated once
+  per language for everybody who reads it. The button on your own card: the language you speak, who reads you now, and
+  whether what you say meanwhile is kept as voice messages marked CC, with their translations (and the voice
+  translation, when somebody hears you by voice).
 - YouTube links play inline (loop / playlist); Spotify "listening together".
 - Questionnaires, a calendar of events, shared scratchpads the people draw on.
 - Parcels: a tracking number of UPS, USPS, FedEx or DHL (or its tracking link, also one said in a message) becomes a card

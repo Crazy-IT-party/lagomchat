@@ -1442,23 +1442,23 @@
   .vm:not(.ok) .vmw i { opacity: .25; }
   .vm .vmt { flex: none; min-width: 2.4em; text-align: right; font: 11px "JetBrains Mono", ui-monospace, monospace; color: var(--muted); }
   #caps[hidden] { display: none; } #caps b { font-weight: 600; margin-right: 6px; } #caps i { font-style: normal; color: var(--muted); }
-  #capBtn[aria-pressed=true] { color: #fff; background: var(--down); border-color: var(--down); }   /* on: filled like the mic and the camera (the owner, #3196) */
-  #capBtn[aria-pressed=true]:hover { color: #fff; border-color: var(--text); }
-  /* live captions: the menu of the button - the language I speak, the language to read in (the owner, #3617, #3621) */
-  #capBtn { position: relative; }
-  #capBtn[data-l]::after { content: attr(data-l); position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); white-space: nowrap; padding: 0 2px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--text); font: 700 8px/11px "Fira Sans", sans-serif; }
-  #capBtn.rec::before { content: ''; position: absolute; left: -4px; top: -4px; width: 7px; height: 7px; border: 1px solid var(--panel); border-radius: 50%; background: #d9483b; }   /* what I say is being kept */
+  /* live captions, asked for on a person's card (the owner, #5144): lit while I read them, the language I read them in beside the icon */
+  .ag .ccp { position: relative; display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; box-sizing: border-box; padding: 0 5px; border: 1px solid var(--line); border-radius: 9px; background: none; color: var(--muted); font: 700 10px/18px "Fira Sans", sans-serif; cursor: pointer; }
+  .ag .ccp svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .ag .ccp:hover { color: var(--text); border-color: var(--text); }
+  .ag .ccp[data-l]::after { content: attr(data-l); }
+  .ag .ccp[aria-pressed=true], .ag .ccp[aria-pressed=true]:hover { color: #fff; background: var(--down); border-color: var(--down); }
+  .ag .ccp.rec::before { content: ''; position: absolute; left: -4px; top: -4px; width: 7px; height: 7px; border: 1px solid var(--panel); border-radius: 50%; background: #d9483b; }   /* what I say is being kept */
   .ccm { width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px; font: 13px/1.35 "Fira Sans", sans-serif; color: var(--text); }
   .ccm .cch { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 8px 10px; font-weight: 600; }
   .ccm .ccsw { width: auto; padding: 3px 14px; border: 1px solid var(--line); border-radius: 999px; }
   .ccm .ccsw[aria-checked=true], .ccm .ccsw[aria-checked=true]:hover { background: var(--down); border-color: var(--down); color: #fff; }
   .ccm .ccsw:disabled { opacity: .45; cursor: default; }
-  .ccm .ccsws { display: flex; gap: 6px; }
   .ccm .ccg { display: flex; align-items: center; gap: 6px; padding: 0 4px 8px 10px; color: var(--muted); } .ccm .ccg span { flex: 1; }
-  .ccm .ccc { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .ccm h6 { margin: 0; padding: 2px 10px 4px; font: 600 11px "Fira Sans", sans-serif; color: var(--muted); }
-  .ccm .ccc button { gap: 6px; padding: 6px 8px; } .ccm .ccc button svg, .ccm .ccc button s { flex: none; width: 14px; height: 14px; }
-  .ccm .ccc button:disabled { opacity: .45; cursor: default; background: none; }
+  .ccm .ccl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; margin-bottom: 6px; } .ccm .ccl.one { grid-template-columns: 1fr; }
+  .ccm h6 { margin: 0; padding: 8px 10px 4px; font: 600 11px "Fira Sans", sans-serif; color: var(--muted); }
+  .ccm .ccl button { gap: 6px; padding: 6px 8px; } .ccm .ccl button svg, .ccm .ccl button s { flex: none; width: 14px; height: 14px; }
+  .ccm .ccl button:disabled { opacity: .45; cursor: default; background: none; }
   .ccm .cck { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 8px 6px 2px; border-top: 1px solid var(--line); cursor: pointer; }
   .ccm .cck input { margin: 2px 0 0; flex: none; }
   .ccm .ccn { margin: 6px 6px 0; font-size: 12px; color: var(--muted); } .ccm .ccn.err { color: #d9483b; }
@@ -2020,7 +2020,6 @@
     <span class="conn" id="conn"><i></i><span>connecting</span></span>
     <span class="built" id="built" hidden></span>
     <details class="pick acct" id="acct"><summary aria-label="Account"><i class="av"></i></summary><div class="menu" id="acctMenu"></div></details>
-    <button type="button" id="capBtn" class="snd" title="Live translation" aria-label="Live translation" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.6"/><path d="M2.5 20.5c0-3.7 2.9-6.2 6.5-6.2s6.5 2.5 6.5 6.2"/><path d="M16.6 6.4a3.6 3.6 0 0 1 0 4.4M19.4 3.9a7.4 7.4 0 0 1 0 9.4"/></svg></button>
     <button type="button" id="qMic" class="snd qav" hidden></button>
     <button type="button" id="qCam" class="snd qav" hidden></button>
     <button type="button" id="qScr" class="snd qav" hidden></button>
@@ -2129,15 +2128,21 @@ const I18N_ROWS = [
   ["Translator's voice", 'Голос переводчика', 'Hlas překladatele', 'Stimme des Übersetzers', 'Голос перекладача', 'Голас перакладчыка', 'Voz del traductor', 'Översättarens röst'],
   ['Male', 'Мужской', 'Mužský', 'Männlich', 'Чоловічий', 'Мужчынскі', 'Masculina', 'Manlig'],
   ['Female', 'Женский', 'Ženský', 'Weiblich', 'Жіночий', 'Жаночы', 'Femenina', 'Kvinnlig'],
-  ['Voice: the others are heard in the language to translate to - pick it', 'Голос: собеседников слышно на языке перевода - выберите его', 'Hlas: ostatní zní v jazyce překladu - vyberte ho', 'Stimme: die anderen sind in der Zielsprache zu hören - wählen Sie sie', 'Голос: співрозмовників чути мовою перекладу - оберіть її', 'Голас: суразмоўцаў чуваць на мове перакладу - абярыце яе', 'Voz: a los demás se los oye en el idioma de destino; elígelo', 'Röst: de andra hörs på målspråket - välj det'],
   ['The voice translator does not answer', 'Голосовой переводчик не отвечает', 'Hlasový překladač neodpovídá', 'Der Sprachübersetzer antwortet nicht', 'Голосовий перекладач не відповідає', 'Галасавы перакладчык не адказвае', 'El traductor de voz no responde', 'Röstöversättaren svarar inte'],
   ['Live captions', 'Субтитры вживую', 'Živé titulky', 'Live-Untertitel', 'Субтитри наживо', 'Субцітры ўжывую', 'Subtítulos en vivo', 'Livetextning'],
+  ['Captions, translated', 'Субтитры с переводом', 'Titulky s překladem', 'Untertitel, übersetzt', 'Субтитри з перекладом', 'Субцітры з перакладам', 'Subtítulos traducidos', 'Textning, översatt'],
+  ['Captions and voice, translated', 'Субтитры и голос с переводом', 'Titulky a hlas s překladem', 'Untertitel und Stimme, übersetzt', 'Субтитри й голос з перекладом', 'Субцітры і голас з перакладам', 'Subtítulos y voz traducidos', 'Textning och röst, översatt'],
+  ['Live translation of {name}', 'Живой перевод: {name}', 'Živý překlad: {name}', 'Live-Übersetzung: {name}', 'Живий переклад: {name}', 'Жывы пераклад: {name}', 'Traducción en vivo: {name}', 'Liveöversättning: {name}'],
+  ['Live translation of what I say', 'Живой перевод моей речи', 'Živý překlad toho, co říkám', 'Live-Übersetzung dessen, was ich sage', 'Живий переклад мого мовлення', 'Жывы пераклад маёй гаворкі', 'Traducción en vivo de lo que digo', 'Liveöversättning av det jag säger'],
+  ['Live translation: {names} read what you say', 'Живой перевод: вашу речь читают {names}', 'Živý překlad: co říkáte, čtou {names}', 'Live-Übersetzung: {names} lesen mit, was Sie sagen', 'Живий переклад: ваше мовлення читають {names}', 'Жывы пераклад: вашу гаворку чытаюць {names}', 'Traducción en vivo: {names} leen lo que dices', 'Liveöversättning: {names} läser det du säger'],
+  ['Reading what you say now: {names}', 'Вашу речь сейчас читают: {names}', 'Co říkáte, teď čtou: {names}', 'Was Sie sagen, lesen gerade: {names}', 'Ваше мовлення зараз читають: {names}', 'Вашу гаворку зараз чытаюць: {names}', 'Leen lo que dices ahora: {names}', 'Läser det du säger nu: {names}'],
+  ['Nobody reads what you say now', 'Сейчас вашу речь никто не читает', 'Co říkáte, teď nikdo nečte', 'Niemand liest gerade mit, was Sie sagen', 'Зараз ваше мовлення ніхто не читає', 'Зараз вашу гаворку ніхто не чытае', 'Ahora nadie lee lo que dices', 'Ingen läser det du säger nu'],
+  ['Your microphone is off: nothing of what you say is transcribed.', 'Ваш микрофон выключен: ваша речь не распознаётся.', 'Mikrofon máte vypnutý: nic z toho, co říkáte, se nepřepisuje.', 'Ihr Mikrofon ist aus: nichts von dem, was Sie sagen, wird mitgeschrieben.', 'Ваш мікрофон вимкнено: ваше мовлення не розпізнається.', 'Ваш мікрафон выключаны: ваша гаворка не распазнаецца.', 'Tu micrófono está apagado: no se transcribe nada de lo que dices.', 'Din mikrofon är av: inget av det du säger skrivs ut.'],
+  ['{name} is not in the call: their captions come once they speak in it', '{name} не в звонке: субтитры пойдут, как только {name} заговорит в звонке', '{name} není v hovoru: titulky přijdou, až v něm promluví', '{name} ist nicht im Anruf: die Untertitel kommen, sobald dort gesprochen wird', '{name} не в дзвінку: субтитри підуть, щойно {name} заговорить у дзвінку', '{name} не ў званку: субцітры пойдуць, як толькі {name} загаворыць у званку', '{name} no está en la llamada: sus subtítulos llegarán cuando hable en ella', '{name} är inte med i samtalet: textningen kommer när hen talar där'],
   ['I speak', 'Я говорю', 'Mluvím', 'Ich spreche', 'Я говорю', 'Я гавару', 'Hablo', 'Jag talar'],
   ['Translate to', 'Переводить на', 'Překládat do', 'Übersetzen in', 'Перекладати на', 'Перакладаць на', 'Traducir a', 'Översätt till'],
   ['Any language', 'Любой язык', 'Jakýkoli jazyk', 'Beliebige Sprache', 'Будь-яка мова', 'Любая мова', 'Cualquier idioma', 'Vilket språk som helst'],
-  ['No translation', 'Без перевода', 'Bez překladu', 'Ohne Übersetzung', 'Без перекладу', 'Без перакладу', 'Sin traducción', 'Utan översättning'],
   ['Keep what I say in the chat as voice messages', 'Сохранять мою речь в чат голосовыми сообщениями', 'Ukládat, co říkám, do chatu jako hlasové zprávy', 'Was ich sage, als Sprachnachrichten im Chat speichern', 'Зберігати моє мовлення в чат голосовими повідомленнями', 'Захоўваць маё маўленне ў чат галасавымі паведамленнямі', 'Guardar lo que digo en el chat como mensajes de voz', 'Spara det jag säger i chatten som röstmeddelanden'],
-  ['Your microphone is off: captions show only what the others say.', 'Ваш микрофон выключен: в субтитрах только речь других.', 'Váš mikrofon je vypnutý: titulky ukazují jen to, co říkají ostatní.', 'Ihr Mikrofon ist aus: Die Untertitel zeigen nur, was die anderen sagen.', 'Ваш мікрофон вимкнено: у субтитрах лише мовлення інших.', 'Ваш мікрафон выключаны: у субцітрах толькі маўленне іншых.', 'Tu micrófono está apagado: los subtítulos muestran solo lo que dicen los demás.', 'Din mikrofon är av: textningen visar bara vad de andra säger.'],
   ['Turn the microphone on', 'Включить микрофон', 'Zapnout mikrofon', 'Mikrofon einschalten', 'Увімкнути мікрофон', 'Уключыць мікрафон', 'Encender el micrófono', 'Slå på mikrofonen'],
   ['No translator is set up for this chat', 'Переводчик для этого чата не настроен', 'Pro tento chat není nastaven překladač', 'Für diesen Chat ist kein Übersetzer eingerichtet', 'Перекладач для цього чату не налаштовано', 'Перакладчык для гэтага чата не настроены', 'No hay traductor configurado para este chat', 'Ingen översättare är inställd för den här chatten'],
   ['The translator does not answer', 'Переводчик не отвечает', 'Překladač neodpovídá', 'Der Übersetzer antwortet nicht', 'Перекладач не відповідає', 'Перакладчык не адказвае', 'El traductor no responde', 'Översättaren svarar inte'],
@@ -7858,104 +7863,145 @@ document.addEventListener('click', e => {
   box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = Math.min(r.bottom + 6, innerHeight - box.offsetHeight - 8) + 'px';
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('trustPop')?.remove(); });
-// live captions (the owner, #2756). Reading: the button in the top bar; the page tells the server, so speakers transcribe only while somebody reads.
-// Speaking: while my microphone is live and somebody reads, its sound goes from this page straight to ElevenLabs Scribe realtime (a single-use
-// token from our server, the key stays there); the words it sends back go through the chat's socket to every page.
-// The button opens a menu (the owner, #3617, #3621): the language I speak (told to the service; none = it finds out) and the language
-// to read in - a finished phrase is then put into it by the server's translator and comes as "captr". With captions on, what I say
-// myself is also kept: up to a pause of 2 s it goes into the chat as a voice message marked CC (CCR below)
+// live captions (the owner, #2756), asked for by the one who listens, of one person (#5144): the button on another person's card
+// turns on, for me alone, their captions - as said, translated, or translated and said aloud too (Voice, below). The page tells the
+// server whose captions it reads (caps_set); a person read by anybody has their page transcribe them: while their microphone is live
+// its sound goes to speech to text (our Whisper, else ElevenLabs' Scribe; a ticket from our server, the key stays there) and the words
+// go through the chat's socket to every page. A finished phrase is put by the server's translator into each language its readers
+// read in, once for all of them, and comes as "captr". The button on my own card: the language I speak (told to the service; none =
+// it finds out), who reads me now, and whether what I say while somebody does is kept in the chat as voice messages marked CC (CCR)
 let STT_OK = false, CC_TR = false, CC_KEEP = false, CC_ERR = 0;   // CC_KEEP: the server knows the messages of live captions (one that does not would take them for plain ones and wake every agent)
 const CC_LANGS = { en: 'English', de: 'Deutsch', ru: 'Русский', uk: 'Українська' };   // enough for a start (the owner, #3622); the server has the same list
-const capsOn = () => store('ac_caps') === '1';
+const CC_MODES = { cc: 'Captions', tr: 'Captions, translated', vo: 'Captions and voice, translated' };
+const CC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.6"/><path d="M2.5 20.5c0-3.7 2.9-6.2 6.5-6.2s6.5 2.5 6.5 6.2"/><path d="M16.6 6.4a3.6 3.6 0 0 1 0 4.4M19.4 3.9a7.4 7.4 0 0 1 0 9.4"/></svg>';
+const ccFor = () => { try { const o = JSON.parse(store('ac_ccfor') || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } };
+// how I read a person: '' (not), cc, tr or vo - as far as this chat can (no translator: as said; no voice: translated only)
+const ccMode = n => { const m = STT_OK && n && n !== ME.name ? ccFor()[n] : ''; return !Object.hasOwn(CC_MODES, m || '') ? '' : m === 'vo' && !VT_OK ? (CC_TR ? 'tr' : 'cc') : m === 'tr' && !CC_TR ? 'cc' : m; };
 const capsSrc = () => CC_LANGS[store('ac_capsl')] ? store('ac_capsl') : '';
 const capsDst = () => CC_TR && CC_LANGS[store('ac_capst')] ? store('ac_capst') : '';
+const ccDst = n => ccMode(n) && ccMode(n) !== 'cc' ? capsDst() : '';       // the language I read this person in
 const capsKeep = () => store('ac_capsv') !== '0';
+const ccReaders = () => presence.filter(u => u.me !== true && (u.ccof || []).includes(ME.name));   // who reads my captions now
+const ccName = n => { const u = presence.find(x => x.name === n) || {}; return u.dname || disp(n) !== n && disp(n) || u.acct_name || disp(n); };
 const CAPS = new Map();   // name -> { fin, part, at, segs: [{ seg, text, tr }] }
 function capsPaint() {
   const box = document.getElementById('caps'); if (!box) return;
-  const now = Date.now(); for (const [n, c] of CAPS) if (now - c.at > 8000) CAPS.delete(n);
-  const dst = capsDst(), said = c => dst ? c.segs.map(x => x.tr ? esc(x.tr) : `<i>${esc(x.text)}</i>`).join(' ') : esc(c.fin);   // not translated yet: as it was said, greyed
-  let h = capsOn() ? [...CAPS].map(([n, c]) => `<div><b style="color:${color(n)}">${esc(disp(n))}</b>${said(c)}${c.part ? ` <i>${esc(c.part)}</i>` : ''}</div>`).join('') : '';
-  if (capsOn() && dst && now - CC_ERR < 30000) h += `<div class="cerr">${esc(T('The translator does not answer'))}</div>`;
+  const now = Date.now(); for (const [n, c] of CAPS) if (now - c.at > 8000 || !ccMode(n)) CAPS.delete(n);
+  const said = (n, c) => ccDst(n) ? c.segs.map(x => x.tr ? esc(x.tr) : `<i>${esc(x.text)}</i>`).join(' ') : esc(c.fin);   // not translated yet: as it was said, greyed
+  let h = [...CAPS].map(([n, c]) => `<div><b style="color:${color(n)}">${esc(disp(n))}</b>${said(n, c)}${c.part ? ` <i>${esc(c.part)}</i>` : ''}</div>`).join('');
+  if (now - CC_ERR < 30000 && [...CAPS.keys()].some(ccDst)) h += `<div class="cerr">${esc(T('The translator does not answer'))}</div>`;
   if (box._h !== h) { box._h = h; box.innerHTML = h; box.hidden = !h; }
-  document.getElementById('capBtn').classList.toggle('rec', STT.on && ccrWant());
+  document.querySelector('.ccp[data-ccme]')?.classList.toggle('rec', STT.on && ccrWant());
   ccMenuPaint();
 }
 function capsGot(d) {
-  if (!(capsOn() || vtOn()) || !d.name || typeof d.text !== 'string') return;
+  if (!d.name || typeof d.text !== 'string' || !ccMode(d.name)) return;
   const c = CAPS.get(d.name) || { fin: '', part: '', at: 0, segs: [] };
   if (d.final) { c.fin = (c.fin + ' ' + d.text.trim()).trim().slice(-260); c.part = ''; if (d.text.trim()) c.segs = [...c.segs, { seg: d.seg, text: d.text.trim(), tr: '' }].slice(-3); } else c.part = d.text.trim().slice(-260);
   c.at = Date.now(); CAPS.set(d.name, c); capsPaint();
 }
 function capsTrGot(d) {                                         // a finished phrase in the language somebody reads in
-  if (vtOn() && d.lang === vtDst() && typeof d.text === 'string' && d.text.trim() && vtHears(d.name)) {   // Voice: said aloud too, unless it was said in that language
-    const c = CAPS.get(d.name), x = c && c.segs.find(x => x.seg === d.seg);
-    if (!x || x.text.toLowerCase() !== d.text.trim().toLowerCase()) vtSay({ name: d.name, text: d.text.trim(), lang: d.lang });
-  }
-  if (vtOn() && !capsOn() && d.lang === vtDst() && d.err && d.seg) { VT_ERR = Date.now(); ccMenuPaint(); }
-  if (d.lang !== capsDst()) return;
-  if (d.err) { if (d.seg || d.name === ME.name) CC_ERR = Date.now(); return capsPaint(); }
+  const m = ccMode(d.name); if (!m || d.lang !== ccDst(d.name)) return;
+  if (d.err) { if (d.seg) { CC_ERR = Date.now(); if (m === 'vo') VT_ERR = Date.now(); } return capsPaint(); }
+  if (typeof d.text !== 'string' || !d.text.trim()) return;
   CC_ERR = 0;
-  const c = CAPS.get(d.name), x = c && [...c.segs].reverse().find(x => x.seg === d.seg && !x.tr); if (!x || typeof d.text !== 'string') return;
+  const c = CAPS.get(d.name), x = c && [...c.segs].reverse().find(x => x.seg === d.seg && !x.tr);
+  if (m === 'vo' && vtHears(d.name) && (!x || x.text.toLowerCase() !== d.text.trim().toLowerCase())) vtSay({ name: d.name, text: d.text.trim(), lang: d.lang });   // Voice: said aloud too, unless it was said in that language
+  if (!x) return;
   x.tr = d.text.trim(); c.at = Date.now(); capsPaint();
 }
 setInterval(capsPaint, 1000);
-function capsBtn() {
-  const b = document.getElementById('capBtn'); if (!b) return;
-  b.hidden = !(STT_OK || VT_OK) || SETONLY || !(ME.role === 'owner' || ME.role === 'verified');
-  const cc = capsOn(), vo = vtOn(), on = cc || vo, src = cc ? capsSrc() : '', dst = vo ? vtDst() : cc ? capsDst() : '';   // on the button: from which language to which, "RU→EN" (the owner, #3650)
-  const lbl = T('Live translation') + ': ' + (on ? [vo && T('Voice'), cc && T('Captions')].filter(Boolean).join(', ') : T('Off')) + (src || dst ? ' · ' + (src ? CC_LANGS[src] : cc ? T('Any language') : '') + (dst ? (src || cc ? ' ' : '') + '→ ' + CC_LANGS[dst] : '') : '');
-  b.title = lbl; b.setAttribute('aria-label', lbl); b.setAttribute('aria-pressed', on); b.setAttribute('aria-haspopup', 'menu');
-  if (src || dst) b.dataset.l = src.toUpperCase() + (dst ? '→' + dst.toUpperCase() : ''); else delete b.dataset.l;
+// the button on a person's card: lit while I read them (on my own card: while somebody reads me); the language I read them in under it
+function ccBtn(u) {
+  const may = r => r === 'owner' || r === 'verified';
+  if (!STT_OK || SETONLY || !may(ME.role) || !may(u.role)) return '';
+  let on, lbl, l = '';
+  if (u.me === true) {
+    const r = ccReaders(); on = r.length > 0;
+    lbl = r.length ? T('Live translation: {names} read what you say', { names: r.map(x => ccName(x.name)).join(', ') }) : T('Live translation of what I say');
+  } else {
+    const m = ccMode(u.name), dst = ccDst(u.name); on = !!m;
+    lbl = T('Live translation of {name}', { name: ccName(u.name) }) + ': ' + (m ? T(CC_MODES[m]) : T('Off')) + (dst ? ' → ' + CC_LANGS[dst] : '');
+    l = dst ? dst.toUpperCase() : m ? 'CC' : '';
+  }
+  return `<button type="button" class="ccp" data-ccp="${esc(u.name)}"${u.me === true ? ' data-ccme="1"' : ''} title="${esc(lbl)}" aria-label="${esc(lbl)}" aria-pressed="${on}" aria-haspopup="menu"${l ? ` data-l="${l}"` : ''}>${CC_ICON}</button>`;
 }
-// Voice alone counts as reading too (the owner, #5086): what I say is still kept in the chat and translated under it; live captions'
-// own translations only for a page that shows them
-const capsTell = () => { if (ws && ws.readyState === 1 && !SETONLY) ws.send(JSON.stringify({ caps_set: (capsOn() || vtOn()) && STT_OK, caps_dst: capsOn() ? capsDst() : vtOn() ? vtDst() : '' })); };
-function capsApply() { if (!capsOn() && !vtOn()) CAPS.clear(); capsBtn(); capsPaint(); capsTell(); sttSync(); vtSync(); }
+let CC_SENT = '';
+const capsTell = force => {                                    // whose captions I read, in which language, by voice or not: to the server
+  if (!ws || ws.readyState !== 1 || SETONLY) return;
+  const of = {}; for (const n of Object.keys(ccFor())) { const m = ccMode(n); if (m) of[n] = { l: ccDst(n), v: m === 'vo' ? vtGender() : '' }; }
+  const j = JSON.stringify(of); if (j === CC_SENT && !force) return;
+  CC_SENT = j; ws.send(JSON.stringify({ caps_set: of }));
+};
+function capsApply() { capsPaint(); capsTell(); sttSync(); vtSync(); paintPeople(); }
+let CCM_FOR = '';                                              // whose menu is open
 function ccMenuHtml() {
-  const on = capsOn(), src = capsSrc(), dst = capsDst(), L = Object.entries(CC_LANGS);
-  const row = (kind, k, name, cur, off) => `<button type="button" role="menuitemradio" aria-checked="${cur}" data-cc${kind}="${k}" class="${cur ? 'on' : ''}"${off ? ' disabled' : ''}>${cur ? svgI('check', 14) : '<s></s>'}<span>${esc(name)}</span></button>`;
-  const vo = vtOn(), sw = (k, cur, txt, off) => `<button type="button" class="ccsw" role="switch" aria-checked="${cur}" data-${k}="${cur ? '' : '1'}"${off ? ' disabled' : ''}>${esc(T(txt))}</button>`;
-  return `<div class="cch"><span>${esc(T('Live translation'))}</span><span class="ccsws">${sw('vton', vo, 'Voice', !VT_OK)}${sw('ccon', on, 'Captions', !STT_OK)}</span></div>` +
-    (vo ? `<div class="ccg"><span>${esc(T("Translator's voice"))}</span>${['m', 'f'].map(g => `<button type="button" class="ccsw" role="radio" aria-checked="${vtGender() === g}" data-vtg="${g}">${esc(T(g === 'm' ? 'Male' : 'Female'))}</button>`).join('')}</div>` : '') +
-    (vo && !vtDst() ? `<p class="ccn err">${esc(T('Voice: the others are heard in the language to translate to - pick it'))}</p>` : '') +
-    (vo && Date.now() - VT_ERR < 30000 ? `<p class="ccn err">${esc(T('The voice translator does not answer'))}</p>` : '') +
-    `<div class="ccc"><div role="group"><h6>${esc(T('I speak'))}</h6>${row('s', '', T('Any language'), !src)}${L.map(([k, n]) => row('s', k, n, src === k)).join('')}</div>` +
-    `<div role="group"><h6>${esc(T('Translate to'))}</h6>${row('d', '', T('No translation'), !dst)}${L.map(([k, n]) => row('d', k, n, (vo ? vtDst() : dst) === k, !CC_TR && !VT_OK)).join('')}</div></div>` +
-    (CC_TR || VT_OK ? '' : `<p class="ccn">${esc(T('No translator is set up for this chat'))}</p>`) +
-    (CC_TR && dst && Date.now() - CC_ERR < 30000 ? `<p class="ccn err">${esc(T('The translator does not answer'))}</p>` : '') +
-    (!CC_KEEP || !on && !vo ? '' : `<label class="cck"><input type="checkbox" data-cckeep${capsKeep() ? ' checked' : ''}><span>${esc(T('Keep what I say in the chat as voice messages'))}</span></label>`) +
-    (micLive() || !on && !vo ? '' : `<p class="ccn">${esc(T('Your microphone is off: captions show only what the others say.'))} <button type="button" data-ccmic>${esc(T('Turn the microphone on'))}</button></p>`);
+  const n = CCM_FOR, u = presence.find(x => x.name === n); if (!u) return '';
+  const row = (k, v, name, cur, off) => `<button type="button" role="menuitemradio" aria-checked="${cur}" data-${k}="${v}" class="${cur ? 'on' : ''}"${off ? ' disabled' : ''}>${cur ? svgI('check', 14) : '<s></s>'}<span>${esc(name)}</span></button>`;
+  const L = Object.entries(CC_LANGS);
+  if (u.me === true) {
+    const r = ccReaders(), src = capsSrc();
+    return `<div class="cch"><span>${esc(T('Live translation of what I say'))}</span></div>` +
+      `<p class="ccn">${esc(r.length ? T('Reading what you say now: {names}', { names: r.map(x => ccName(x.name)).join(', ') }) : T('Nobody reads what you say now'))}</p>` +
+      `<h6>${esc(T('I speak'))}</h6><div class="ccl">${row('ccs', '', T('Any language'), !src)}${L.map(([k, nm]) => row('ccs', k, nm, src === k)).join('')}</div>` +
+      (CC_KEEP ? `<label class="cck"><input type="checkbox" data-cckeep${capsKeep() ? ' checked' : ''}><span>${esc(T('Keep what I say in the chat as voice messages'))}</span></label>` : '') +
+      (micLive() ? '' : `<p class="ccn">${esc(T('Your microphone is off: nothing of what you say is transcribed.'))} <button type="button" data-ccmic>${esc(T('Turn the microphone on'))}</button></p>`);
+  }
+  const m = ccMode(n), dst = capsDst(), tr = m === 'tr' || m === 'vo';
+  return `<div class="cch"><span>${esc(T('Live translation of {name}', { name: ccName(n) }))}</span></div>` +
+    `<div class="ccl one">${row('ccm', '', T('Off'), !m)}${Object.entries(CC_MODES).map(([k, t]) => row('ccm', k, T(t), m === k, k === 'tr' ? !CC_TR : k === 'vo' ? !VT_OK : false)).join('')}</div>` +
+    (tr ? `<h6>${esc(T('Translate to'))}</h6><div class="ccl">${L.map(([k, nm]) => row('ccd', k, nm, dst === k)).join('')}</div>` : '') +
+    (m === 'vo' ? `<div class="ccg"><span>${esc(T("Translator's voice"))}</span>${['m', 'f'].map(g => `<button type="button" class="ccsw" role="radio" aria-checked="${vtGender() === g}" data-vtg="${g}">${esc(T(g === 'm' ? 'Male' : 'Female'))}</button>`).join('')}</div>` : '') +
+    (CC_TR ? '' : `<p class="ccn">${esc(T('No translator is set up for this chat'))}</p>`) +
+    (tr && Date.now() - CC_ERR < 30000 ? `<p class="ccn err">${esc(T('The translator does not answer'))}</p>` : '') +
+    (m === 'vo' && Date.now() - VT_ERR < 30000 ? `<p class="ccn err">${esc(T('The voice translator does not answer'))}</p>` : '') +
+    (m && !u.cam ? `<p class="ccn">${esc(T('{name} is not in the call: their captions come once they speak in it', { name: ccName(n) }))}</p>` : '');
 }
-function ccMenuPaint() { const m = document.getElementById('ccMenu'); if (!m) return; const h = ccMenuHtml(); if (m._h !== h) { m._h = h; m.innerHTML = h; } }
-function ccMenuClose() { document.getElementById('ccMenu')?.remove(); document.getElementById('capBtn').setAttribute('aria-expanded', 'false'); }
-function ccMenuOpen() {
-  const b = document.getElementById('capBtn'), m = document.createElement('div'), r = b.getBoundingClientRect();
+function ccMenuPaint() { const m = document.getElementById('ccMenu'); if (!m) return; const h = ccMenuHtml(); if (!h) return ccMenuClose(); if (m._h !== h) { m._h = h; m.innerHTML = h; } }
+function ccMenuClose() { document.getElementById('ccMenu')?.remove(); CCM_FOR = ''; }
+function ccMenuOpen(b) {
+  ccMenuClose(); CCM_FOR = b.dataset.ccp;
+  const m = document.createElement('div'), r = b.getBoundingClientRect();
   m.id = 'ccMenu'; m.className = 'stmenu ccm'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', T('Live translation')); document.body.append(m); ccMenuPaint();
-  b.setAttribute('aria-expanded', 'true');
   m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8)) + 'px';
 }
-document.getElementById('capBtn').onclick = () => document.getElementById('ccMenu') ? ccMenuClose() : ccMenuOpen();
-document.addEventListener('pointerdown', e => { const m = document.getElementById('ccMenu'); if (m && !m.contains(e.target) && !e.target.closest('#capBtn, #moreMenu [data-for="capBtn"]')) ccMenuClose(); });
+// opened as the button is pressed: a card is drawn anew whenever its ping changes, and a click whose press and release fall on two
+// drawings of the button never comes. A click with no press before it (the keyboard's) opens it too
+let CC_PD = 0;
+const ccToggle = b => { if (CCM_FOR === b.dataset.ccp) ccMenuClose(); else ccMenuOpen(b); };
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('.ccp[data-ccp]'), m = document.getElementById('ccMenu');
+  if (b && e.button === 0) { CC_PD = Date.now(); return ccToggle(b); }
+  if (m && !m.contains(e.target)) ccMenuClose();
+}, true);
+document.addEventListener('click', e => {
+  const b = e.target.closest('.ccp[data-ccp]'); if (!b) return;
+  e.stopPropagation();
+  if (Date.now() - CC_PD > 1500) ccToggle(b);
+  CC_PD = 0;
+}, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') ccMenuClose(); });
-document.addEventListener('click', e => {                       // a language picked in either list turns the captions on
+document.addEventListener('click', e => {
   const t = e.target.closest('#ccMenu button'); if (!t || t.disabled) return;
-  if ('ccon' in t.dataset) store('ac_caps', t.dataset.ccon);
-  else if ('vton' in t.dataset) { store('ac_vt', t.dataset.vton); if (t.dataset.vton) vtCtx(); if (t.dataset.vton && !vtDst()) { const l = CC_LANGS[LANG] ? LANG : 'en'; store('ac_capst', l); } }
-  else if ('vtg' in t.dataset) store('ac_vtg', t.dataset.vtg);
-  else if ('ccs' in t.dataset) { store('ac_capsl', t.dataset.ccs); if (!vtOn()) store('ac_caps', '1'); }
-  else if ('ccd' in t.dataset) { store('ac_capst', t.dataset.ccd); if (!vtOn()) store('ac_caps', '1'); }
-  else if ('ccmic' in t.dataset) { if (!micLive()) quickMic(); return; }
+  const n = CCM_FOR, d = t.dataset;
+  if ('ccm' in d) {
+    const o = ccFor(); delete o[n]; if (d.ccm) o[n] = d.ccm;
+    store('ac_ccfor', JSON.stringify(Object.fromEntries(Object.entries(o).slice(-40))));
+    if ((d.ccm === 'tr' || d.ccm === 'vo') && !capsDst()) store('ac_capst', CC_LANGS[LANG] ? LANG : 'en');   // the page's language, till another is picked
+    if (d.ccm === 'vo') vtCtx();                                // a page may play sound only after a click
+  }
+  else if ('ccd' in d) store('ac_capst', d.ccd);
+  else if ('vtg' in d) store('ac_vtg', d.vtg);
+  else if ('ccs' in d) store('ac_capsl', d.ccs);
+  else if ('ccmic' in d) { if (!micLive()) quickMic(); return; }
   capsApply();
 });
 document.addEventListener('change', e => { if (e.target.matches?.('#ccMenu [data-cckeep]')) { store('ac_capsv', e.target.checked ? '1' : '0'); capsApply(); } });
-// Live translation by voice (the owner, #5066; our own models since #5107): the others in a call are heard in the language to
-// translate to. Their words are the ones live captions hear (Whisper on our box), each finished phrase put into that language by the
+// Live translation by voice (the owner, #5066; our own models since #5107; of the people I pick, #5144): they are heard in the
+// language to translate to. Their words are the ones live captions hear (Whisper on our box), each finished phrase put into that language by the
 // chat's translator, as for captions (caps_dst); my page has the server say it (api/vt_say: VoxCPM2 on our box, a male or a female
 // voice) and plays the phrases one after another, the speaker's own sound turned low while their translation plays. A phrase behind
 let VT_OK = false, VT_ERR = 0, VTX = null, VT_BUSY = false, VT_NOW = '';
-const vtOn = () => VT_OK && store('ac_vt') === '1';
-const vtDst = () => CC_LANGS[store('ac_capst')] ? store('ac_capst') : '';
 const vtGender = () => store('ac_vtg') === 'f' ? 'f' : 'm';
 const VT_DUCK = 0.15, VT_Q = [];                        // the phrases to say: { name, p: their sound, decoded }
 const vtPeer = n => (presence.find(u => u.name === n) || {}).cam;
@@ -7970,7 +8016,7 @@ function vtDuck() {                                     // the one whose transla
   const p = VT_NOW && vtPeer(VT_NOW);
   for (const v of document.querySelectorAll('video.cam[data-peer]')) { const w = p && v.dataset.peer === p ? VT_DUCK : 1; if (v.volume !== w) v.volume = w; }
 }
-function vtSync() { if (!vtOn()) VT_Q.length = 0; vtDuck(); }
+function vtSync() { for (let i = VT_Q.length; i--;) if (ccMode(VT_Q[i].name) !== 'vo') VT_Q.splice(i, 1); vtDuck(); }
 setInterval(vtSync, 1000);
 // a long phrase is said sentence by sentence: the first is heard in about a second, not once the whole is made (6 s for 350 characters)
 const vtSentences = t => t.split(/(?<=[.!?…;])\s+/).reduce((a, s) => { if (a.length && a[a.length - 1].length < 25) a[a.length - 1] += ' ' + s; else a.push(s); return a; }, []);
@@ -7989,7 +8035,7 @@ async function vtNext() {
   if (VT_BUSY || !VT_Q.length) return;
   VT_BUSY = true;
   const x = VT_Q.shift(), buf = await x.p;
-  if (!buf || !vtOn() || !vtHears(x.name)) { VT_BUSY = false; return vtNext(); }
+  if (!buf || ccMode(x.name) !== 'vo' || !vtHears(x.name)) { VT_BUSY = false; return vtNext(); }
   VT_NOW = x.name; vtDuck();
   const s = VTX.createBufferSource(); s.buffer = buf; s.connect(VTX.destination);
   let done = false; const end = () => { if (done) return; done = true; VT_NOW = ''; VT_BUSY = false; vtDuck(); vtNext(); };
@@ -8002,7 +8048,7 @@ async function vtNext() {
 // marks it and puts the words into the language I read in. Longer than a minute: cut at the next closed phrase
 const CCR = { buf: [], n: 0, rate: 0, on: false, fin: '', part: '', loud: 0, fint: 0, q: Promise.resolve() };
 const CCR_LOUD = 0.02, CCR_PRE = 3, CCR_SOFT = 60, CCR_HARD = 110;
-const ccrWant = () => CC_KEEP && (capsOn() || vtOn()) && capsKeep() && (ME.role === 'owner' || ME.role === 'verified');
+const ccrWant = () => CC_KEEP && capsKeep() && (ME.role === 'owner' || ME.role === 'verified') && ccReaders().length > 0;
 function ccrDrop() { CCR.buf = []; CCR.n = 0; CCR.on = false; CCR.fin = CCR.part = ''; CCR.fint = 0; }
 function ccrFeed(f, rate) {
   if (!ccrWant()) { if (CCR.n) ccrDrop(); return; }
@@ -8037,16 +8083,15 @@ function ccrEnd(stopped, hard) {
     v = Math.max(-1, Math.min(1, v)); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
   if (n < PTT_RATE * 0.4) return;
-  const to = capsDst(), vt = vtOn() && vtDst() ? { vt: vtDst(), g: vtGender() } : {};   // Voice on: the server keeps its translation by voice too (#5093)
   CCR.q = CCR.q.then(async () => {                               // one after another: the messages come in the order they were said
     try {
       const path = await voiceUp(pcm);
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ say: path + '\n' + text, to: [], cc: { l: lang, to, ...vt } }));
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ say: path + '\n' + text, to: [], cc: { l: lang } }));
     } catch (x) { console.warn('[captions] keep', x.message); }
   });
 }
 const STT = { on: false, ws: null, ctx: null, src: null, node: null, track: null, seg: 0, sent: 0, fails: 0, next: 0, lang: '' };
-const sttWant = () => STT_OK && !SETONLY && camHasAudio() && micLive() && presence.some(u => u.caps);
+const sttWant = () => STT_OK && !SETONLY && camHasAudio() && micLive() && ccReaders().length > 0;
 function sttStop(failed) {
   const w = STT.ws; STT.on = false; STT.ws = null; STT.track = null;
   ccrEnd(true);                                                 // what was being kept goes as it stands
@@ -8231,7 +8276,7 @@ const PCAP = { ws: null, open: false, q: [], live: false, seg: '', part: '', fin
 const pcapWant = () => STT_OK && !SETONLY;                     // every push to talk: its words go under the voice message (the owner, #3156)
 const pcapB64 = b => { const u = new Uint8Array(b.buffer, b.byteOffset, b.byteLength); let bin = ''; for (let i = 0; i < u.length; i += 0x2000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x2000)); return btoa(bin); };
 const pcapPut = b => { try { PCAP.ws.send(JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: pcapB64(b), commit: false, sample_rate: PTT_RATE })); } catch {} };
-function pcapSay(text, final) { if (text && !STT.on && presence.some(u => u.caps) && ws && ws.readyState === 1) ws.send(JSON.stringify({ cap: { text, final, seg: 'p' + PCAP.seg } })); }
+function pcapSay(text, final) { if (text && !STT.on && ccReaders().length > 0 && ws && ws.readyState === 1) ws.send(JSON.stringify({ cap: { text, final, seg: 'p' + PCAP.seg } })); }
 // the words of the press that has just ended, for its voice message: as soon as the service closes the phrase, else what it had by then
 function pcapDone() { clearTimeout(PCAP.endT); const r = PCAP.res; PCAP.res = null; PCAP.live = false; if (r) r((PCAP.fin + ' ' + PCAP.part).replace(/\s+/g, ' ').trim().slice(0, 2000)); }
 const pcapResult = () => new Promise(r => { if (!PCAP.ended || !PCAP.live) return r(''); PCAP.res = r; });
@@ -8680,7 +8725,7 @@ function paintPeople() {
     const meta = [where, langs].filter(Boolean).join(' · ');   // the time zone's city is on the person's clock now (the owner, #2724)
     const since = u.since ? `<span class="since" title="${esc(T('here since {t}', { t: hm(u.since) }))}">${esc(hm(u.since))}</span>` : '';
     return `<div class="ag person${u.role === 'owner' ? ' owner' : ''}${hasCam(u) ? ' hascam' : ''}${mine ? ' mine' : ''}" data-n="${esc(u.name)}">` +
-      `<div class="top">${av}<span class="nm" style="color:${color(u.name)}">${esc(nm)}</span>${since}${png}` +   // the ping beside the name and the time (the owner, #2528)
+      `<div class="top">${av}<span class="nm" style="color:${color(u.name)}">${esc(nm)}</span>${since}${png}${ccBtn(u)}` +   // the ping beside the name and the time (the owner, #2528)
       (ME.role === 'owner' && u.role !== 'owner' ? `<button type="button" class="trl ${typeof u.trust !== 'number' ? '' : u.trust <= 3 ? 'lo' : u.trust <= 6 ? 'mid' : 'hi'}" data-trust="${esc(u.name)}" title="${esc(typeof u.trust === 'number' ? T('Trust level: {n} of 10. Only you see it', { n: u.trust }) : T('Set the trust level, 0 to 10. Only you see it'))}">${svgI('shield', 12)}${typeof u.trust === 'number' ? u.trust : ''}</button>` : '') +
       (u.strikes ? `<span class="stk" title="${esc(T('strikes: three ban from the chat'))}">${svgI('alert', 12)} ${u.strikes}/3</span>` : '') +
       `<span class="rs"><span class="rl" title="${esc(awayTip(u))}">${mine ? T('you') + ' · ' : ''}${u.role === 'owner' ? esc(ownerRole()) : T('verified')}</span><span style="margin-left:auto">${scHtml(u.name)}</span></span></div>` +
@@ -8947,7 +8992,7 @@ const PF_KEYS = ['pf_name', 'pf_color', 'pf_mono', 'pf_yt', 'pf_status', 'pf_pho
 var PREFS = { all: false, off: [], urls: null, titles: {}, here: location.origin, pick: false, init: false, pulling: false, busy: false, t: 0, dirty: {}, got: null, fail: {}, odirty: {}, ot: 0 };
 // what each chat keeps for itself is kept by the chat's server too, by the person (the owner, #3802): the Mac app gives a chat in a
 // split pane a storage of its own, so the theme and the panels set there or alone were not the same, and were lost with the split
-const OWN_KEYS = ['ac_thm', 'ac_aside_w', 'ac_aside_off', 'ac_mirror', 'ac_micgain', 'ac_camfold', 'ac_caps', 'ac_capsl', 'ac_capst', 'ac_capsv'];
+const OWN_KEYS = ['ac_thm', 'ac_aside_w', 'ac_aside_off', 'ac_mirror', 'ac_micgain', 'ac_camfold', 'ac_ccfor', 'ac_capsl', 'ac_capst', 'ac_capsv'];
 const ownKey = k => OWN_KEYS.includes(k) || /^ac_fold_[a-z0-9_]{1,24}$/.test(k);
 function ownFlush() {
   clearTimeout(PREFS.ot);
@@ -9035,7 +9080,7 @@ function prefsApply(changed) {
   if (['ac_agsort', 'ac_agrev', 'ac_ppsort', 'ac_pprev'].some(has)) {
     ppSort = sortOk(store('ac_ppsort')); ppRev = store('ac_pprev') === '1'; agSort = ppSort; agRev = ppRev; paintSort();
   }
-  if (has('ac_caps') || has('ac_capsl') || has('ac_capst') || has('ac_capsv')) capsApply();
+  if (has('ac_ccfor') || has('ac_capsl') || has('ac_capst') || has('ac_capsv')) capsApply();
   if (has('ac_mirror') && camStream && ws && ws.readyState === 1) ws.send(JSON.stringify({ cam: true, mirror: mirrored(), away: deafened }));
   if (has('ac_micgain')) { if (PV.gain) PV.gain.gain.value = micGain(); micApply(); }
   if (changed.some(k => k.startsWith('ac_fold_'))) { foldPaint(); chatsFoldApply(); }
@@ -9888,7 +9933,7 @@ function connect() {
   ws.onmessage = m => {
     const d = JSON.parse(m.data);
     if (SETONLY && !['init', 'presence', 'names', 'gate', 'refused', 'error', 'version'].includes(d.type)) return;
-    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; VT_OK = !!d.vt && !!d.cc_tr; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsBtn(); capsTell(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); PK.load(); FL.load(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
+    if (d.type === 'init') { if (newVersion(d.v)) return; PREFS.init = true; perfInit(m.data.length); impAsk(); CARDS = d.cards || {}; VIEWS = d.views || {}; VIEWED = new Set(d.viewed || []); RIMGS = d.rimgs || []; STT_OK = !!d.stt; VT_OK = !!d.vt && !!d.cc_tr; CC_TR = !!d.cc_tr; CC_KEEP = 'cc_tr' in d; for (const k in cctr) delete cctr[k]; Object.assign(cctr, d.cctr || {}); setTimeout(() => { capsTell(true); paintPeople(); pttBtn(); }, 0); MY_PHOTO = d.photo || null; PHOTO_OK = 'photo' in d; camInit(d.peer); SPS = {}; for (const k in d.sps || {}) SPS[k] = { ...d.sps[k], got: Date.now() / 1000 }; if (d.title) setTitle(d.title, d.title_tr || {}); NAMES = d.names || {}; AGCOL = d.agent_cols || {}; scores = d.scores || {}; ME = d.me || ME; setTimeout(nameAsk, 0); markMyColour(); chatsLoad(); calLoad(); clkLoad(); svLoad(); PK.load(); FL.load(); pushInit(); ALIAS = d.aliases || {}; setPresence(d.presence); paintPresence(); paintAcct(); events = unloadFloor ? d.events.filter(x => O(x) >= unloadFloor) : d.events; unloadedAt = unloadFloor; lazyOff = !!unloadFloor; agents = d.agents; KNOWN = d.known || []; ALLOW_ALL = d.allow_all || []; LOOPS = d.loops || {}; first = d.first; for (const k in acks) delete acks[k]; for (const [i, v] of Object.entries(d.acks || {})) acks[i] = v; for (const k in trans) delete trans[k]; for (const [i, v] of Object.entries(d.trans || {})) trans[i] = v; setPins(d.pins); for (const k in REACTS) delete REACTS[k]; Object.assign(REACTS, d.reacts || {}); for (const k in POLLS) delete POLLS[k]; Object.assign(POLLS, d.polls || {}); for (const k in tally) delete tally[k]; for (const [i, v] of Object.entries(d.tally || {})) tally[i] = v; for (const k in votes) delete votes[k]; for (const [i, v] of Object.entries(d.votes || {})) votes[i] = v; for (const k in lastIdBy) delete lastIdBy[k]; events.forEach(noteLast); events.forEach(noteHello); badgeInit(); paintAgents(); ppReorder(); render(); seenFrom(Math.min(+d.seen || 0, lastMsgId())); if (!restoreUrl() && !toFirstUnread()) toBottom(); if (!restoreKept.done) { restoreKept.done = true; restoreKept(); } const j = [...spJoined][0] || +(Object.keys(ytP).find(k => !ytP[k].lead) || 0); if (j) spj(j, ytP[j] && ytP[j].vid); }
     else if (d.type === 'event') { if (isHuman(d.event.task) && typers[d.event.agent]) { delete typers[d.event.agent]; paintTyping(); } if (!events.length || O(d.event) > O(events[events.length - 1])) add(d.event); }
     else if (d.type === 'pong') { pongGot(d.t); }
     else if (d.type === 'allow_all') { ALLOW_ALL = d.names || []; }
@@ -10013,7 +10058,7 @@ function unloadTo(cut) {
   b.onclick = () => { if ($('#acct').open) setClose(); else $('#acct').open = true; };
 }
 { // a phone: one button for the header's buttons; its list shows each with what it does. A row presses the real button
-  const b = $('#moreBtn'), m = $('#moreMenu'), ids = ['qMic', 'qCam', 'qScr', 'qSnd', 'calBtn', 'capBtn', 'pttBigOpen', 'aiBtn', 'splVBtn', 'splHBtn', 'thBtn', 'unlBtn'], of = id => document.getElementById(id);
+  const b = $('#moreBtn'), m = $('#moreMenu'), ids = ['qMic', 'qCam', 'qScr', 'qSnd', 'calBtn', 'pttBigOpen', 'aiBtn', 'splVBtn', 'splHBtn', 'thBtn', 'unlBtn'], of = id => document.getElementById(id);
   const lit = x => x.classList.contains('live') || x.getAttribute('aria-pressed') === 'true'; let was = '';
   const paint = () => {
     b.classList.toggle('live', ['qMic', 'qCam', 'qScr', 'qSnd'].some(id => !of(id).hidden && lit(of(id))));   // a live microphone or camera is seen with the list shut
@@ -10026,7 +10071,7 @@ function unloadTo(cut) {
   b.onclick = () => { if (!m.hidden) return close(); m.hidden = false; was = ''; b.setAttribute('aria-expanded', 'true'); paint(); place(m); };
   m.onclick = e => {
     const id = e.target.closest('[data-for]')?.dataset.for; if (!id) return;
-    if (id === 'unlBtn') { close(); of(id).click(); place($('#unlMenu')); } else if (id === 'capBtn') { close(); of(id).click(); const c = $('#ccMenu'); if (c) place(c); } else if (id === 'calBtn' || id === 'thBtn' || id === 'pttBigOpen' || id === 'aiBtn') { close(); of(id).click(); } else of(id).click();   // the others stay: the row shows the new state
+    if (id === 'unlBtn') { close(); of(id).click(); place($('#unlMenu')); } else if (id === 'calBtn' || id === 'thBtn' || id === 'pttBigOpen' || id === 'aiBtn') { close(); of(id).click(); } else of(id).click();   // the others stay: the row shows the new state
   };
   document.addEventListener('pointerdown', e => { if (!m.hidden && !m.contains(e.target) && !b.contains(e.target)) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) close(); });
@@ -11215,7 +11260,7 @@ $('#agsort').addEventListener('click', e => {
   $('#msg').addEventListener('blur', () => { clearTimeout(t); t = setTimeout(() => set(false), 200); });
 }
 $('#peopleList').addEventListener('click', e => {         // a phone: a tap on a name folds the streams' pictures or brings them back
-  if (!e.target.closest('.ag.person .top') || !matchMedia('(max-width: 52rem)').matches) return;
+  if (!e.target.closest('.ag.person .top') || e.target.closest('button') || !matchMedia('(max-width: 52rem)').matches) return;
   const on = document.querySelector('.body').classList.toggle('camfold'); store('ac_camfold', on ? '1' : '');
 });
 $('#ppsort').addEventListener('click', e => {

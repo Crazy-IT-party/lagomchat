@@ -1353,21 +1353,31 @@ class Chat:
         await self.tell_seers(mid, {"type": "trans", "id": mid, **r})
         return {"ok": True}
 
-    def cap_langs(self) -> set:
-        """the languages the pages showing live captions now read them in"""
-        return {v["capdst"] for v in self.viewers.values() if v and v.get("caps") and v.get("capdst")}
+    # live translation is asked for by the listener, of one person (the owner, #5144): a page says whose captions it reads and
+    # in which language (ccof: name -> {"l": language or "" = as said, "v": "m" | "f" when it hears the translation by voice too).
+    # The speaker's page transcribes while anybody reads them; each phrase is translated once per language, for all who read it
+    def cap_readers(self, name: str) -> list[dict]:
+        return [v["ccof"][name] for v in self.viewers.values() if v and isinstance(v.get("ccof"), dict) and name in v["ccof"]]
+
+    def cap_langs(self, name: str) -> set:
+        """the languages the pages reading `name`'s captions read them in"""
+        return {c["l"] for c in self.cap_readers(name) if c.get("l")}
+
+    def cap_voice(self, name: str, src: str) -> tuple[str, str] | None:
+        """a language and a voice somebody hears `name` in by voice: a kept phrase gets its voice translation in them (#5093)"""
+        return next(((c["l"], c["v"]) for c in self.cap_readers(name) if c.get("l") and c.get("v") and c["l"] != src), None)
 
     async def cap_tr(self, name: str, seg: str, text: str, src: str) -> None:
         """a finished phrase of live captions, in the languages asked for: to every page, not kept"""
-        for dst in sorted(self.cap_langs() - {src})[:4]:
+        for dst in sorted(self.cap_langs(name) - {src})[:4]:
             out = await TR.tr(text, src, dst, live=True)
             await self.watch_all({"type": "captr", "name": name, "seg": seg, "lang": dst, **({"text": out} if out else {"err": True})})
 
     async def cc_tr(self, e: dict, src: str, first: str) -> None:
         """the words of a voice message made by live captions, in the language its speaker asked for and in those the
-        captions are read in now: kept, and shown under the message"""
+        speaker's captions are read in now: kept, and shown under the message"""
         words = e["text"].split("\n", 1)[1].strip()
-        for dst in [x for x in dict.fromkeys([first, *sorted(self.cap_langs())]) if x in CC_LANGS and x != src][:4]:
+        for dst in [x for x in dict.fromkeys([first, *sorted(self.cap_langs(e["agent"]))]) if x in CC_LANGS and x != src][:4]:
             out = await TR.tr(words, src, dst)
             if not out:
                 if first == dst:                         # the speaker's own page is told: its menu says the translator is silent
@@ -1982,8 +1992,9 @@ class Chat:
                 out[key]["scr"] = v["peer"]              # the page sharing its screen, besides the camera (the owner, #2188)
             if v.get("spj") and v["spj"] not in out[key].setdefault("spj", []):
                 out[key]["spj"].append(v["spj"])         # the listening it joined (the owner, #1735: show who listens)
-            if v.get("caps"):
-                out[key]["caps"] = True                      # reads live captions (#2756)
+            for n in v.get("ccof") or {}:                    # whose live captions this person reads (#2756, #5144): those speakers transcribe
+                if n not in out[key].setdefault("ccof", []):
+                    out[key]["ccof"].append(n)
             if v.get("spj") and v.get("spv"):                # which video of that message: one message may have several (#1720)
                 out[key].setdefault("spv", []).append(f'{v["spj"]}:{v["spv"]}')
             if v.get("away"):
@@ -6225,11 +6236,13 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                     chat.nocc_file.write_text(json.dumps(sorted(chat.nocc), ensure_ascii=False))
                     await chat.send_presence()
                 continue
-            if q.get("caps_set") is not None:                    # this page shows live captions (#2756): speakers transcribe only while somebody reads
+            if q.get("caps_set") is not None:                    # whose live captions this page reads (#2756, #5144): those speakers transcribe
                 if _ws_rate(me, "caps_set", 4):
-                    me["capdst"] = q.get("caps_dst") if q["caps_set"] and q.get("caps_dst") in CC_LANGS else ""   # read in this language (#3621)
-                    if bool(q["caps_set"]) != bool(me.get("caps")):
-                        me["caps"] = bool(q["caps_set"])
+                    c = q["caps_set"] if isinstance(q["caps_set"], dict) and me["role"] in ("owner", "verified") else {}
+                    of = {n[:80]: {"l": x.get("l") if x.get("l") in CC_LANGS else "", "v": x.get("v") if x.get("v") in ("m", "f") else ""}
+                          for n, x in list(c.items())[:40] if isinstance(n, str) and n and isinstance(x, dict)}
+                    if of != (me.get("ccof") or {}):
+                        me["ccof"] = of
                         await chat.send_presence()
                 continue
             if isinstance(q.get("cap"), dict):                   # a piece of what this person says, from their own page: to every page, not kept
@@ -6237,7 +6250,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                 if me["role"] in ("owner", "verified") and isinstance(c.get("text"), str) and _ws_rate(me, "cap", 12):
                     seg = str(c.get("seg") or "")[:24]
                     await chat.watch_all({"type": "cap", "name": me["name"], "text": c["text"][:600], "final": bool(c.get("final")), "seg": seg})
-                    if c.get("final") and c["text"].strip() and chat.cap_langs():   # a finished phrase: in the languages read now
+                    if c.get("final") and c["text"].strip() and chat.cap_langs(me["name"]):   # a finished phrase: in the languages its readers read
                         asyncio.create_task(chat.cap_tr(me["name"], seg, c["text"][:600], c.get("lang") if c.get("lang") in CC_LANGS else ""))
                 continue
             if isinstance(q.get("ptt"), dict):                   # push to talk (#2773): the sound as it is spoken, to every page, not kept -
@@ -6500,9 +6513,9 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
                                 spoiler=spoiler, gone_at=round(time.time() + ttl, 1) if ttl else None)
             if tq is not None:
                 asyncio.create_task(chat.cc_tr(e, tl, str(tq.get("to") or "")))
-                vt = tq.get("vt")
-                if cc and vt in CC_LANGS and vt != tl and tts_conf():          # Voice was on: its translation by voice kept too (#5093)
-                    asyncio.create_task(chat.vt_voice(e, tl, vt, "f" if tq.get("g") == "f" else "m"))
+                vt = chat.cap_voice(me["name"], tl) if cc else None
+                if vt and tts_conf():                        # somebody hears this person by voice: its translation by voice kept too (#5093)
+                    asyncio.create_task(chat.vt_voice(e, tl, *vt))
     finally:
         chat.watchers.discard(ws)
         chat.viewers.pop(ws, None)
@@ -6739,7 +6752,7 @@ PREF_KEYS = {"ac_padc", "ac_padw", "ac_lang", "ac_tsz", "ac_tbs", "ac_sbs", "ac_
 # what each chat keeps for itself, by the person and the chat's address (the owner, #3802): the theme, the side panel, the camera's
 # and the microphone's settings. A chat shown in a split pane of the Mac app has a storage of its own there (WebKit keeps a
 # frame's apart by the page around it), so the browser alone lost them: the page takes them from here
-OWN_KEYS = {"ac_thm", "ac_aside_w", "ac_aside_off", "ac_mirror", "ac_micgain", "ac_camfold", "ac_caps", "ac_capsl", "ac_capst", "ac_capsv"}
+OWN_KEYS = {"ac_thm", "ac_aside_w", "ac_aside_off", "ac_mirror", "ac_micgain", "ac_camfold", "ac_ccfor", "ac_capsl", "ac_capst", "ac_capsv"}
 
 
 def _own_key(k) -> bool:
