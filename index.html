@@ -3549,6 +3549,7 @@ function hlPaint() {
 // is asked for only once such a block is on the page. securityLevel strict: the labels' HTML cleaned, no clicks or scripts of the
 // diagram. Drawn in the colours of the page's theme, again when the theme changes; a diagram mermaid cannot read stays code
 let mmReady = null, mmN = 0, mmTheme = '';
+const MM_HEAD = /^\s*(?:(?:flowchart|graph)(?:[ \t]+(?:TB|TD|BT|RL|LR))?|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie(?:[ \t]+(?:showData|title\b.*))?|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|(?:sankey|xychart|block|packet|architecture|radar)-beta|C4(?:Context|Container|Component|Dynamic|Deployment)|kanban)[ \t]*(?:\n|$)/;
 const MM_SVG = new Map();                              // theme + source -> SVG: a message drawn anew does not draw its diagram anew
 const mmLoad = () => mmReady || (mmReady = new Promise(ok => {
   const s = document.createElement('script'); s.src = 'vendor/mermaid.min.js';
@@ -3572,9 +3573,10 @@ function mmInit(mm) {
 }
 async function mmPaint() {
   // the source read now: the lines' numbers of hlPaint take the line breaks out of the element's text
-  const jobs = [...document.querySelectorAll('.msg pre code[data-lang="mermaid"]:not([data-mm])')].map(el => {
-    el.dataset.mm = '1'; const pre = el.closest('pre'); return [pre, CODE_SRC.get(pre) ?? el.textContent];
-  });
+  // a block with no language whose first line opens a diagram is one too (the owner, #5171)
+  const jobs = [...document.querySelectorAll('.msg pre code[data-lang="mermaid"]:not([data-mm]), .msg pre code:not([data-lang]):not([data-mm])')].map(el => {
+    el.dataset.mm = '1'; const pre = el.closest('pre'); return [pre, CODE_SRC.get(pre) ?? el.textContent, el.dataset.lang];
+  }).filter(([, src, lang]) => lang || MM_HEAD.test(src));
   if (!jobs.length) return;
   const mm = await mmLoad(); if (!mm) return;
   for (const [pre, src] of jobs) {
