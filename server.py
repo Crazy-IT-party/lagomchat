@@ -9568,6 +9568,12 @@ async def vendor_hl(_req):
     return web.FileResponse(HERE / "vendor" / "highlight.min.js", headers={"Content-Type": "text/javascript", "X-Content-Type-Options": "nosniff", "Cache-Control": "max-age=86400"})
 
 
+async def vendor_mermaid(_req):
+    """mermaid for the diagrams of ```mermaid blocks (the owner, #5156): 3.5 MB, so not put into the page like highlight.js -
+    the page asks for it only when a message or a .md document has such a block"""
+    return web.FileResponse(HERE / "vendor" / "mermaid.min.js", headers={"Content-Type": "text/javascript", "X-Content-Type-Options": "nosniff", "Cache-Control": "max-age=86400"})
+
+
 def _join_text(req: web.Request) -> str:
     """how any agent joins this chat, for an agent to read and follow (the owner, #2335): the page's intro gives one line,
     "read <chat>/join and follow it". Asked on this machine (127.0.0.1, not through Cloudflare): the local way; else with a token"""
@@ -10044,6 +10050,7 @@ def main():
     app.router.add_route("*", "/api/rail", api_rail)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/vendor/highlight.min.js", vendor_hl)
+    app.router.add_get("/vendor/mermaid.min.js", vendor_mermaid)
     app.on_startup.append(on_start)
     app.on_shutdown.append(on_stop)
     # a restart stops in a second or two: the open sockets are closed (1012 "service restart": the pages and listeners reconnect),
