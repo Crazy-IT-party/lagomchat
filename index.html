@@ -9067,17 +9067,18 @@ addEventListener('focus', langCheck); document.addEventListener('visibilitychang
 // browser's storage; SV_KEYS - what the chat's server keeps by the person and shows on their card (set over the socket); PF_KEYS -
 // the profile (the name, its colour, the monogram, my picture, the placeholder's video, the text on the card), set
 // through the chat's own API by its page. A key the shared copy does not have was never shared: nothing is done about it
-const PREF_KEYS = ['ac_padc', 'ac_padw', 'ac_lang', 'ac_tsz', 'ac_tbs', 'ac_sbs', 'ac_side', 'ac_enter', 'ac_hidevotes', 'ac_hidesys', 'ac_hidetr', 'ac_awayafter', 'ac_cord', 'ac_hideviews',
+const PREF_KEYS = ['ac_padc', 'ac_padw', 'ac_lang', 'ac_side', 'ac_enter', 'ac_hidevotes', 'ac_hidesys', 'ac_hidetr', 'ac_awayafter', 'ac_cord', 'ac_hideviews',
   'ac_agsort', 'ac_agrev', 'ac_ppsort', 'ac_pprev'];
 // not shared, each chat its own: the theme, the right panel's width and fold (the owner, #3782, #3783), the camera's and the
 // microphone's settings - the mirror, the level, the cameras folded - and the captions (#3789), the right panel's sections folded (#3795)
+// not kept by the account at all, each device its own: the theme and the sizes of the text, the top bar and the side panel (the owner, #5196)
 const PREF_OLD = ['ac_lang', 'ac_tsz', 'ac_tbs', 'ac_sbs', 'ac_side', 'ac_enter', 'ac_hidevotes', 'ac_hidesys', 'ac_hidetr', 'ac_awayafter', 'ac_hideviews'];   // the keys the server knew since #1858: an empty one was not kept at all, so missing = empty
 const SV_KEYS = { sv_showlang: 'showlang', sv_showtz: 'showtz', sv_nocc: 'nocc' };
 const PF_KEYS = ['pf_name', 'pf_color', 'pf_mono', 'pf_yt', 'pf_status', 'pf_photo'];
 var PREFS = { all: false, off: [], urls: null, titles: {}, here: location.origin, pick: false, init: false, pulling: false, busy: false, t: 0, dirty: {}, got: null, fail: {}, odirty: {}, ot: 0 };
 // what each chat keeps for itself is kept by the chat's server too, by the person (the owner, #3802): the Mac app gives a chat in a
 // split pane a storage of its own, so the theme and the panels set there or alone were not the same, and were lost with the split
-const OWN_KEYS = ['ac_thm', 'ac_aside_w', 'ac_aside_off', 'ac_mirror', 'ac_micgain', 'ac_camfold', 'ac_ccfor', 'ac_capsl', 'ac_capst', 'ac_capsv'];
+const OWN_KEYS = ['ac_aside_w', 'ac_aside_off', 'ac_mirror', 'ac_micgain', 'ac_camfold', 'ac_ccfor', 'ac_capsl', 'ac_capst', 'ac_capsv'];
 const ownKey = k => OWN_KEYS.includes(k) || /^ac_fold_[a-z0-9_]{1,24}$/.test(k);
 function ownFlush() {
   clearTimeout(PREFS.ot);
