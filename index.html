@@ -42,6 +42,12 @@
     }
   }
   :root[data-theme="black"] { --bg0: #000000; --panel: #0d0d10; --line: #24242a; --text: #e6e3dc; --muted: #8f8b84; --accent: #e0a458; --hello: rgba(224,164,88,.07); }
+  /* more OLED ones (the owner, #5184): a pure black background, so an OLED screen's pixels stay off, each with its own accent */
+  :root[data-theme="midnight"] { --bg0: #000000; --panel: #080b12; --line: #1c2433; --text: #e1e7f0; --muted: #8791a3; --accent: #5b9cf0; --hello: rgba(91,156,240,.08); }
+  :root[data-theme="matrix"] { --bg0: #000000; --panel: #070d09; --line: #18281c; --text: #d6eadb; --muted: #7f9886; --accent: #3fbf5f; --hello: rgba(63,191,95,.08); --up: #3fbf5f; }
+  :root[data-theme="neon"] { --bg0: #000000; --panel: #0e0710; --line: #2a1830; --text: #f0e2ee; --muted: #a08aa0; --accent: #e05bc8; --hello: rgba(224,91,200,.08); }
+  :root[data-theme="lava"] { --bg0: #000000; --panel: #100806; --line: #2e1a14; --text: #f0e3dc; --muted: #a38e85; --accent: #e8613c; --hello: rgba(232,97,60,.08); --down: #ff5a5a; }
+  :root[data-theme="amethyst"] { --bg0: #000000; --panel: #0a0812; --line: #221c35; --text: #e6e1f2; --muted: #9590a8; --accent: #9d7cf0; --hello: rgba(157,124,240,.08); }
   :root[data-theme="nord"] { --bg0: #2e3440; --panel: #3b4252; --line: #4c566a; --text: #eceff4; --muted: #a7b0c0; --accent: #88c0d0; --hello: rgba(136,192,208,.08); --up: #a3be8c; --down: #bf616a; --wait: #6b7385; }
   :root[data-theme="forest"] { --bg0: #131b16; --panel: #1a251e; --line: #2a3a2f; --text: #e0e8da; --muted: #95a598; --accent: #8fc177; --hello: rgba(143,193,119,.08); --up: #7fc47a; }
   :root[data-theme="plum"] { --bg0: #1b1622; --panel: #241d2d; --line: #372c43; --text: #ece3f0; --muted: #a797ae; --accent: #c792ea; --hello: rgba(199,146,234,.08); --down: #e06c75; }
@@ -2833,6 +2839,11 @@ const I18N_ROWS = [
   ['max', 'максимальное', 'maximální', 'maximal', 'максимальне', 'максімальнае', 'máximo', 'max'],
   ['Colour themes', 'Цветные темы', 'Barevné motivy', 'Farbige Designs', 'Кольорові теми', 'Каляровыя тэмы', 'Temas de color', 'Färgteman'],
   ['Black', 'Чёрная', 'Černý', 'Schwarz', 'Чорна', 'Чорная', 'Negro', 'Svart'],
+  ['Midnight', 'Полночь', 'Půlnoc', 'Mitternacht', 'Північ', 'Поўнач', 'Medianoche', 'Midnatt'],
+  ['Matrix', 'Матрица', 'Matrix', 'Matrix', 'Матриця', 'Матрыца', 'Matrix', 'Matrix'],
+  ['Neon', 'Неон', 'Neon', 'Neon', 'Неон', 'Неон', 'Neón', 'Neon'],
+  ['Lava', 'Лава', 'Láva', 'Lava', 'Лава', 'Лава', 'Lava', 'Lava'],
+  ['Amethyst', 'Аметист', 'Ametyst', 'Amethyst', 'Аметист', 'Аметыст', 'Amatista', 'Ametist'],
   ['Nord', 'Nord', 'Nord', 'Nord', 'Nord', 'Nord', 'Nord', 'Nord'],
   ['Forest', 'Лес', 'Les', 'Wald', 'Ліс', 'Лес', 'Bosque', 'Skog'],
   ['Plum', 'Слива', 'Švestka', 'Pflaume', 'Слива', 'Сліва', 'Ciruela', 'Plommon'],
@@ -3399,10 +3410,11 @@ function hueOf(name) {
   return HUES[h % HUES.length];
 }
 // the themes (the owner, #3782): [its background, its accent] for the swatch; the light family is the one in THEME_LIGHT
-const THEMES = { black: ['#000000', '#e0a458'], nord: ['#2e3440', '#88c0d0'], forest: ['#131b16', '#8fc177'], plum: ['#1b1622', '#c792ea'], ocean: ['#0f1a24', '#4fb0e0'],
+const THEMES = { black: ['#000000', '#e0a458'], midnight: ['#000000', '#5b9cf0'], matrix: ['#000000', '#3fbf5f'], neon: ['#000000', '#e05bc8'], lava: ['#000000', '#e8613c'], amethyst: ['#000000', '#9d7cf0'],
+  nord: ['#2e3440', '#88c0d0'], forest: ['#131b16', '#8fc177'], plum: ['#1b1622', '#c792ea'], ocean: ['#0f1a24', '#4fb0e0'],
   sepia: ['#f1e7d3', '#9a5b1e'], sky: ['#eaf1f8', '#2a6fb0'], mint: ['#eaf4ed', '#2b8656'], rose: ['#f8ecef', '#b8456a'],
   solarized: ['#eee8d5', '#1f73b3'], gruvbox: ['#f2e5bc', '#af3a03'], papercolor: ['#eeeeee', '#005f87'], one: ['#f0f0f1', '#356ae0'], catppuccin: ['#e6e9ef', '#8839ef'], tokyo: ['#e1e2e7', '#7c3aed'], dawn: ['#f2e9e1', '#286983'], github: ['#f6f8fa', '#0969da'], peachpuff: ['#ffdab9', '#a52a2a'], everforest: ['#efebd4', '#5b7a00'] };   // the second row: light ones after Vim's colour schemes (#3940)
-const THEME_DARK = ['dark', 'black', 'nord', 'forest', 'plum', 'ocean'];   // every other theme is of the light family
+const THEME_DARK = ['dark', 'black', 'midnight', 'matrix', 'neon', 'lava', 'amethyst', 'nord', 'forest', 'plum', 'ocean'];   // every other theme is of the light family
 const THEME_LIGHT = ['light', ...Object.keys(THEMES)].filter(t => !THEME_DARK.includes(t));
 const THEME_NAMES = { solarized: 'Solarized', gruvbox: 'Gruvbox', papercolor: 'PaperColor', one: 'One', catppuccin: 'Catppuccin', tokyo: 'Tokyo Day', dawn: 'Rosé Pine', github: 'GitHub', peachpuff: 'PeachPuff', everforest: 'Everforest' };   // a scheme's own name, the same in every language
 // is the page light now: the theme picked, or the device's for the system one
@@ -8911,7 +8923,7 @@ function thMenu(open) {
   if (!m) { m = document.createElement('div'); m.id = 'thMenu'; m.className = 'thmenu'; m.setAttribute('role', 'menu'); document.body.append(m); }
   const all = { ...THEME_SYS, ...THEMES }, cur = themePref();
   m.innerHTML = Object.entries(all).map(([t, [b0, a]], i) => { const n = esc(thName(t));
-    return (i === 3 || t === 'sepia' ? '<hr>' : '') + `<button type="button" role="menuitemradio" aria-checked="${cur === t}" data-th="${t}" class="${cur === t ? 'on' : ''}"><i style="background:${a ? `linear-gradient(135deg, ${b0} 55%, ${a} 55%)` : b0}"></i>${n}</button>`; }).join('');
+    return (i === 3 || t === 'nord' || t === 'sepia' ? '<hr>' : '') + `<button type="button" role="menuitemradio" aria-checked="${cur === t}" data-th="${t}" class="${cur === t ? 'on' : ''}"><i style="background:${a ? `linear-gradient(135deg, ${b0} 55%, ${a} 55%)` : b0}"></i>${n}</button>`; }).join('');
   m.hidden = false; b.setAttribute('aria-expanded', 'true');
   const r = (b.offsetParent ? b : document.getElementById('moreBtn')).getBoundingClientRect(), w = m.offsetWidth;   // a phone: the button is in the header's list
   m.style.top = Math.round(r.bottom + 6) + 'px'; m.style.left = Math.round(Math.max(8, Math.min(innerWidth - w - 8, r.right - w))) + 'px';

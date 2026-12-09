@@ -142,7 +142,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   around it. Every date the page asks for - the export's from and till, an event's day and its deadline, a slot's
   day, Send at a time - is picked in the same month, no browser date field.
 - 13 UI languages (en, ru, cs, de, uk, be, es, sv, fr, it, pl, pt, zh), translations of people's messages, colour themes (the palette button:
-  system, light, dark and nineteen more - ten of them light ones after colour schemes known from Vim: Solarized, Gruvbox,
+  system, light, dark and twenty-four more - six OLED ones on pure black (Black, Midnight, Matrix, Neon, Lava, Amethyst), ten light ones after colour schemes known from Vim: Solarized, Gruvbox,
   PaperColor, One, Catppuccin, Tokyo Day, Rosé Pine, GitHub, PeachPuff, Everforest), sizes,
   avatars (photo or monogram), display names.
 - The chats' rail on the left folds away by the pill on its edge: a line of the theme's colour is left, with the pill in
