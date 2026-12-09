@@ -69,8 +69,10 @@
   :root[data-theme="everforest"] { --bg0: #efebd4; --panel: #fdf6e3; --line: #d8d3ba; --text: #4f5b62; --muted: #6b7669; --accent: #5b7a00; --hello: rgba(91,122,0,.07); --up: #8da101; --down: #f85552; --away: #f57d26; --wait: #a6b0a0; --hl-kw: #f85552; --hl-str: #7a8c00; --hl-num: #df69ba; --hl-fn: #3a94c5; --hl-type: #c08a00; --hl-com: #939f91; }
   /* the chat's background, set by the owner on the rail (#1919): his colour mixed a little into the theme's own background */
   :root.tinted { --bg: color-mix(in srgb, var(--tint) 13%, var(--bg0)); }
-  /* an OLED theme keeps the chat's history pure black, the chat's background colour or not (the owner, #5187) */
+  /* an OLED theme keeps the chat's history pure black, the chat's background colour or not (the owner, #5187), and every message
+     in it too, whatever it is: no lit row for one to me or a reply to mine, a hello, a reminder, a search hit, the pointer over it (#5190) */
   :root.tinted:is([data-theme="black"], [data-theme="midnight"], [data-theme="matrix"], [data-theme="neon"], [data-theme="lava"], [data-theme="amethyst"]) { --bg: var(--bg0); }
+  :root:is([data-theme="black"], [data-theme="midnight"], [data-theme="matrix"], [data-theme="neon"], [data-theme="lava"], [data-theme="amethyst"]) .ev { background: none !important; }
   * { box-sizing: border-box; }
   *, ::before, ::after { font-variant-ligatures: none !important; }   /* no ligatures: a code's !== stays three signs (the owner, #3604); !important - every `font:` further down would put them back */
   html, body { height: 100%; }
