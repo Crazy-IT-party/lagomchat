@@ -266,8 +266,12 @@ extension Chat: WKNavigationDelegate {
             }
             #endif
         } else {
-            askNotifications()
             panes.pose(force: true)
+            #if DEBUG
+            // a test without hands: a script run in the page once it is loaded (e.g. a dialog of the first visit closed), no question
+            if let js = ProcessInfo.processInfo.environment["LAGOM_TEST_JS"] { webView.evaluateJavaScript(js); return }
+            #endif
+            askNotifications()
         }
     }
 

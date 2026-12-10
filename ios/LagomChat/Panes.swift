@@ -47,6 +47,9 @@ final class Panes: UIView {
                 case .fullyOpen?, .unknown?: self.hinge = ("open", true)
                 default: self.hinge = ("", false)
                 }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["LAGOM_TEST_POSE"] != nil, h != nil { self.hinge = ("half", true) }
+                #endif
             })
         }
     }
@@ -54,6 +57,14 @@ final class Panes: UIView {
 
     /// the fold, while the phone is half open: in this view's coordinates
     private var fold: CGRect? {
+        #if DEBUG
+        // a test without hands: simctl cannot fold the simulator, so LAGOM_TEST_POSE=book | laptop puts a fold 20 pt wide in the middle
+        switch ProcessInfo.processInfo.environment["LAGOM_TEST_POSE"] {
+        case "book"?: return CGRect(x: bounds.midX - 10, y: 0, width: 20, height: bounds.height)
+        case "laptop"?: return CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
+        default: break
+        }
+        #endif
         if #available(iOS 27.1, *) {
             return reservedRegions(kind: .division).first(where: { $0.isActive && $0.frame.width > 0 && $0.frame.height > 0 })?.frame
         }
