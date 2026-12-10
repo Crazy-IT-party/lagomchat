@@ -1953,12 +1953,12 @@
     .compose button.ptt { order: 3; }
     .compose button.cam { display: none; }
     .compose #stkBtn, .compose #attachBtn, .compose #padBtn { position: absolute; z-index: 2; bottom: calc(13px + env(safe-area-inset-bottom)); width: 36px; height: 36px; background: transparent; border: 0; color: var(--muted); }
-    .compose #stkBtn { left: 17px; } .compose #attachBtn { left: 51px; } .compose #padBtn { left: 85px; }
+    .compose #attachBtn { left: 17px; } .compose #stkBtn { left: 51px; } .compose #padBtn { left: 85px; }   /* the attach first (the owner, #5257) */
     .compose #stkBtn:hover, .compose #attachBtn:hover, .compose #padBtn:hover, .compose #stkBtn.on { color: var(--accent); border: 0; }
     /* the box grown tall (the owner, #3898): the three one under another along its left edge, the text the rest of the width */
     .compose.tall #msg { padding-left: 46px; min-height: 94px; }
     .compose.tall #stkBtn, .compose.tall #attachBtn, .compose.tall #padBtn { left: 17px; }
-    .compose.tall #attachBtn { bottom: calc(49px + env(safe-area-inset-bottom)); } .compose.tall #stkBtn { bottom: calc(85px + env(safe-area-inset-bottom)); }
+    .compose.tall #stkBtn { bottom: calc(49px + env(safe-area-inset-bottom)); } .compose.tall #attachBtn { bottom: calc(85px + env(safe-area-inset-bottom)); }
     /* and Send above the push to talk on its right (#3900) */
     .compose.tall { padding-right: 64px; }
     .compose.tall button.send, .compose.tall button.ptt { position: absolute; right: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); }
@@ -4647,10 +4647,13 @@ function padInput(e) {
 evs.addEventListener('click', padClick, true); evs.addEventListener('input', padInput);
 // a phone's message box grown tall (the owner, #3898): its stickers, attach and scratchpad buttons one under another along its left
 // edge, the text the rest of the width; Send and the push to talk one above the other on its right (#3900). In at the second line
-// (the owner, #4035), out when its one line would fill under 90% of the row's narrower text: no flipping back and forth
+// (the owner, #4035), out when its one line would fill under 90% of the row's narrower text: no flipping back and forth. A window
+// 480 px wide or less (a phone upright, the iPhone Duo's outer screen beside its navigation bar) has it so from the start, empty
+// too: the row's buttons left the text too little room there (the owner, #5257)
 {
-  const box = $('#compose'), m = $('#msg'), phone = matchMedia('(max-width: 52rem)'), r = document.createRange();
+  const box = $('#compose'), m = $('#msg'), phone = matchMedia('(max-width: 52rem)'), narrow = matchMedia('(max-width: 480px)'), r = document.createRange();
   const fit = () => {
+    if (phone.matches && narrow.matches) return box.classList.add('tall');
     if (!phone.matches || !m.textContent) return box.classList.remove('tall');
     const cs = getComputedStyle(m), lh = parseFloat(cs.lineHeight) || 22, tall = box.classList.contains('tall');
     const w = m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -4661,7 +4664,7 @@ evs.addEventListener('click', padClick, true); evs.addEventListener('input', pad
   };
   new ResizeObserver(fit).observe(m);
   new MutationObserver(fit).observe(m, { childList: true, characterData: true, subtree: true });   // a send or a draft put back empties or fills it too
-  phone.addEventListener('change', fit);
+  phone.addEventListener('change', fit); narrow.addEventListener('change', fit); fit();
 }
 // the box's button puts a new one into the chat; what the box holds becomes its caption
 $('#padBtn').onclick = () => {
