@@ -174,12 +174,20 @@ final class SideNav: NSObject, WKNavigationDelegate, WKUIDelegate {
 /// a tab's page: the parts are moved into the one that is shown
 final class Holder: UIViewController {
     let panes: Panes
-    init(_ p: Panes) { panes = p; super.init(nibName: nil, bundle: nil) }
+    let url: String?                                   // the chat of its tab
+    init(_ p: Panes, url: String? = nil) { panes = p; self.url = url; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+    }
+
+    // a tab shown by a tap - also one picked from the bar's More list, which tells the tab bar's delegate nothing (the owner, #5260):
+    // the page goes to its chat
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if #available(iOS 18.0, *), let u = url { (panes.chat.shell as? Tabs)?.picked(u) }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -230,8 +238,10 @@ final class Tabs: UITabBarController, UITabBarControllerDelegate {
             let p = chat.panes
             quiet = true
             tabs = list.map { c in
-                UITab(title: c.title, image: Tabs.icon(c), identifier: c.url) { _ in Holder(p) }
+                UITab(title: c.title, image: Tabs.icon(c), identifier: c.url) { _ in Holder(p, url: c.url) }
             }
+            // the chat shown chosen at once, in the same turn: the first tab, which the new list selects by itself, never appears
+            if let h = list.first(where: { $0.here }), let t = tabs.first(where: { $0.identifier == h.url }) { selectedTab = t }
             quiet = false
         }
         for c in list {
@@ -250,8 +260,16 @@ final class Tabs: UITabBarController, UITabBarControllerDelegate {
     }
 
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
-        guard !quiet, selectedTab.identifier != "one", items.contains(where: { $0.url == selectedTab.identifier && !$0.here }) else { return }
-        chat.go(selectedTab.identifier)
+        picked(selectedTab.identifier)
+    }
+
+    private var went: (url: String, at: Date)?
+    /// a chat's tab tapped, in the bar or in its More list: the page goes there, once (the delegate and the tab's page both tell it)
+    func picked(_ url: String) {
+        guard !quiet, items.contains(where: { $0.url == url && !$0.here }) else { return }
+        if let w = went, w.url == url, Date().timeIntervalSince(w.at) < 3 { return }
+        went = (url, Date())
+        chat.go(url)
     }
 
     /// a chat's circle: its picture, else its colour and the first letters of its name, as the page's rail draws it
