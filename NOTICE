@@ -10,3 +10,4 @@ NOTICE file (Apache License 2.0, section 4(d)).
 Third-party code shipped here keeps its own licence:
 - vendor/highlight.min.js: highlight.js, BSD 3-Clause (its licence beside it)
 - vendor/marked.min.js: marked, MIT (its licence beside it)
+- vendor/mermaid.min.js: mermaid, MIT (its licence beside it)

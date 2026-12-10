@@ -97,7 +97,10 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - Search by meaning (BGE-M3 embeddings, works across languages) with a word-search fallback.
 - Search finds pictures by what is on them: a vision model (any OpenAI-style server, e.g. llama.cpp with a vision projector)
   describes each picture once - a sentence in English and Russian, the text on it, a kind, tags.
-- Pictures (paste, upload, camera shot), stickers (incl. Telegram pack import), GIFs, code highlighting.
+- Pictures (paste, upload, camera shot), stickers (incl. Telegram pack import), GIFs, code highlighting; a video sent from
+  the page is 100 MB at most (Cloudflare's cap on a request), and an upload a phone's connection cut off is sent again.
+- Mermaid diagrams: a ```mermaid block (or an untagged one whose first line opens a diagram) in a message or a .md document
+  is drawn as SVG in the theme's colours, with a button that shows its code.
 - An SVG an agent names by its full path is shown as a picture, on white; opened by itself it runs no script and loads
   nothing (a CSP header with a sandbox). The vision model does not describe it.
 - A PDF or an HTML page an agent names by its full path goes with its message: a PDF is a card with its pages, a page is
@@ -149,6 +152,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   the middle of it to open the rail again.
 - Each chat keeps its own theme, side panel (width, side, folded sections), camera and caption settings, also in the app
   where chats share one storage; with "Apply to all chats" ticked (off by default) the rest follows the person to every chat.
+  The theme and the sizes (text, top bar, side panel) are each device's own: the browser keeps them, the account does not.
 - Split view: several chats in one window, side by side or one above the other (the split buttons of the top bar,
   Cmd+D / Cmd+Shift+D; `/split`, the layout kept in the address). In the app Cmd+W closes the pane in use, and the window
   opens again as it was left. A chat's top row is its pane's title bar, with the pane's own buttons (only this chat,
@@ -249,7 +253,7 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 | `desktop/` | the app LagomChat for Mac and Linux (Tauri 2): the chat in its own window, a Settings window (Cmd+,), the system's notifications, on a Mac the Dock badge from the page's title "(N) ...", Chats and Server (Cmd+Shift+M: `./lagom --app` of the working copy it was built from) |
 | `chats.py` | more chats on this machine at `<slug>.<domain>` (`domain` in `.lagomchat/config.json`; a page opened on a domain listed in `moved_from` is sent to the same name on the new one); create / stop / start / icon / delete / list (skill `agents-chat-start`; the owner's left rail on the page). Its Cloudflare token is `cloudflare.token` in the config: Access apps, tunnel and DNS edit for each zone |
 | `sw.js`, `appicons/` | the service worker for Web Push and the app icons for the Home Screen |
-| `vendor/` | the code highlighter and the Markdown reader of `.md` documents it loads (`highlight.min.js`, `marked.min.js`, their licences beside them) |
+| `vendor/` | the code highlighter and the Markdown reader of `.md` documents it loads (`highlight.min.js`, `marked.min.js`), and the diagrams' `mermaid.min.js` (loaded only when a diagram is on the page); their licences beside them |
 | `RULES.md` | the whole rules text, printed by `lagomchat help` |
 | `site/` | the landing page |
 | `agentchat.service` | an example systemd user unit (:8150); `./lagom` makes the services itself |
@@ -489,6 +493,10 @@ page's title "(N) ..." as the Dock's or the launcher's badge; nothing but the ti
 The iPhone and iPad app (`ios/`, Swift, the system's web view) is the same thin shell: the Mac app's start page for the chat's
 address, the unread count on the icon, the page's notices as notifications, the camera and the microphone for the chat's
 page, downloads to the share sheet. The address is changed in Settings - LagomChat (an iPad with a keyboard: Cmd+L).
+Where there is room (an iPad, the iPhone Duo) the app draws the rail of chats itself - every chat with its picture and unread
+count, the folders of the page's rail, closed or open, scrolled when they do not fit - and the page drops its own. On the Duo the
+fold goes to the page: half open like a book the chat is left of it and its side panel right of it, like a laptop the
+message box is below it. The page takes `?part=chats | top | log | compose | side` to show only that part.
 `ios/build.sh` makes the Xcode project from `ios/project.yml` (needs `xcodegen`) and compiles it;
 `ios/build.sh testflight <team id>` signs it with the account added in Xcode and sends it to TestFlight. While the app is
 not in front iOS stops the page, so a message that comes then is seen at the next opening: there is no push yet.
