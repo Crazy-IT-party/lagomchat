@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Live translation by voice for LagomChat (the owner, #5107): a translated phrase in, its sound out, in our own model.
 
-    vtts.py PORT
+    vtts_server.py PORT
 
 POST /say {"text", "lang": en|de|ru|uk, "g": m|f}  (Authorization: Bearer <~/.config/vtts/token>) -> audio/wav
 GET  /health -> {"ok", "ready"}
 Speaks with the VoxCPM2 worker of voiceclone (127.0.0.1:8123) in a fixed voice per gender (vt/<lang>-<g>.wav, else vt/<g>.wav),
 the reference giving only the timbre. Only text comes in; the worker's paths never leave this machine.
 """
+import hmac
 import json
 import os
 import sys
@@ -62,7 +63,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/say":
             return self._json(404, {"ok": False})
-        if self.headers.get("Authorization", "") != f"Bearer {TOKEN}":
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {TOKEN}".encode()):
             return self._json(401, {"ok": False, "error": "token"})
         try:
             n = int(self.headers.get("content-length") or 0)
@@ -70,8 +71,8 @@ class H(BaseHTTPRequestHandler):
             text, lang, g = str(q.get("text") or "").strip()[:600], q.get("lang"), "f" if q.get("g") == "f" else "m"
         except (ValueError, TypeError):
             return self._json(400, {"ok": False, "error": "bad request"})
-        r = ref(lang, g)
-        if not text or lang not in LANGS or not r:
+        r = ref(lang, g) if lang in LANGS else None    # a language of the list before it makes a path
+        if not text or not r:
             return self._json(400, {"ok": False, "error": "text, lang or voice"})
         TMP.mkdir(exist_ok=True)
         out = TMP / f"{uuid.uuid4().hex}.wav"

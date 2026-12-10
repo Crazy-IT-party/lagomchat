@@ -17,7 +17,7 @@
                                           the kinds of agent whose hello the chat takes, by what each says it runs in (none:
                                           Claude Code alone); alone: which they are
     chats.py tg <slug> --on | --off       the chat's sync with Telegram resumed / paused
-    chats.py tg <slug> --set <Telegram id> [--all] [--title <its name>] | --unset
+    chats.py tg <slug> --set <Telegram id> [--all] [--title=<its name>] | --unset
                                           the chat synced with that Telegram chat (--all: everybody's messages go there, not
                                           only the owner's) / not synced any more; the Telegram login is made once, tgsync.py login
     chats.py tg-dialogs                   the owner's Telegram chats to pick from (id, name, kind)
@@ -120,9 +120,10 @@ def title_of(c: dict) -> str:
 
 
 def listing(reg: dict) -> list[dict]:
+    tgl = tg_login()                                  # the install's, read once, not once a chat
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c), "tgt": tg_title(c), "tgl": tg_login()} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c), "tgt": tg_title(c), "tgl": tgl} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -498,8 +499,8 @@ def main() -> None:
         elif cmd == "tg" and len(a) > 1 and a[1] in ("--on", "--off", "--unset"):
             r = tg(a[0], None if a[1] == "--unset" else a[1] == "--on")
         elif cmd == "tg" and len(a) > 2 and a[1] == "--set" and re.fullmatch(r"-?\d{1,20}", a[2]):
-            r = tg(a[0], None, int(a[2]), "all" if "--all" in a else "owner",
-                   a[a.index("--title") + 1] if "--title" in a and a.index("--title") + 1 < len(a) else "")
+            r = tg(a[0], None, int(a[2]), "all" if "--all" in a else "owner",     # --title=<name>: one argument, never a flag
+                   next((x[len("--title="):] for x in a if x.startswith("--title=")), ""))
         elif cmd == "tg-dialogs":
             r = tg_dialogs()
         elif cmd == "delete" and a:

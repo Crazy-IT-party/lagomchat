@@ -5009,7 +5009,9 @@ async def api_chats(req: web.Request) -> web.Response:
         elif op == "tg" and slug:                         # the chat's sync with Telegram paused / resumed (the owner #4931)
             args = ["tg", slug, "--on" if q.get("on") else "--off"]
         elif op == "tg_set" and slug and re.fullmatch(r"-?\d{1,20}", str(q.get("peer") or "")):   # set up from the menu (#4939)
-            args = ["tg", slug, "--set", str(q["peer"]), "--title", str(q.get("title") or "")[:120]] + (["--all"] if q.get("all") else [])
+            # the Telegram chat's name in one argument with its flag: a name like --all or --json, which the members of a group can
+            # give it, is not read as a flag (the release audit)
+            args = ["tg", slug, "--set", str(q["peer"]), "--title=" + str(q.get("title") or "")[:120]] + (["--all"] if q.get("all") else [])
         elif op == "tg_unset" and slug:
             args = ["tg", slug, "--unset"]
         elif op == "tg_dialogs":                          # the owner's Telegram chats to pick from
@@ -5722,6 +5724,7 @@ CC_VOICE_RE = re.compile(r"^(?:/[\w.\-]+)+\.(?:m4a|wav)[ \t]*\n\s*\S", re.I)
 class Translator:
     def __init__(self) -> None:
         self.memo: dict[tuple, str] = {}
+        self.asked: dict[tuple, asyncio.Task] = {}       # a text being translated now: a second ask for it waits for that answer
         self.busy = 0
         self.slow = asyncio.Semaphore(2)                 # kept phrases: two at a time, the captions go past them
         self.down = 0.0                                  # no call before this time: the server did not answer
@@ -5782,6 +5785,14 @@ class Translator:
         k = (src, dst, text)
         if k in self.memo:
             return self.memo[k]
+        # a kept phrase's words and its voice are translated at the same moment: one call for both, so the voice says the text
+        # shown under the message (two calls at temperature 0.2 could differ; the release audit)
+        if k not in self.asked:
+            self.asked[k] = asyncio.ensure_future(self._ask(k, text, src, dst, live))
+            self.asked[k].add_done_callback(lambda _t: self.asked.pop(k, None))
+        return await asyncio.shield(self.asked[k])
+
+    async def _ask(self, k: tuple, text: str, src: str, dst: str, live: bool) -> str:
         c = self.conf()
         if not self.ready() or time.time() < self.down or self.busy >= (6 if live else 16):
             return ""
@@ -5838,7 +5849,7 @@ def _cc_may(me: dict, text: str) -> bool:
     return True
 
 
-def install_key(name: str, *more: Path) -> str:
+def install_key(name: str) -> str:
     """A service's key of this chat: its own (<name> in its config folder), else the one of the whole install -
     .lagomchat/<name> of the working copy, else the main chat's own - so one key serves every chat (the owner, #3167)"""
     places = [auth.CONF / name]
@@ -5848,7 +5859,7 @@ def install_key(name: str, *more: Path) -> str:
         places += [Path(c["conf"]) / name for c in lagomcfg.load().get("chats", {}).values() if c.get("main") and c.get("conf")]
     except Exception:                                   # a chat run by hand, with no install around it: its own key only
         pass
-    for f in [*places, *more]:
+    for f in places:
         try:
             k = f.read_text().strip()
         except OSError:
@@ -5863,9 +5874,15 @@ def eleven_key() -> str:
 
 
 def tts_conf() -> dict:
-    """live translation by voice of our own (the owner, #5107): tts.json {"url": "http://<box>:8124", "token": "<secret>"} in the
-    chat's config folder or .lagomchat/ - the vtts service (text in, speech out); with none, Voice is off"""
-    for f in (auth.CONF / "tts.json", _install_file("tts.json")):
+    """live translation by voice of our own (the owner, #5107): tts.json - the vtts service (text in, speech out, port 8124);
+    with none, Voice is off"""
+    return svc_conf("tts.json")
+
+
+def svc_conf(name: str) -> dict:
+    """a service of a box of ours, {"url": "http://<box>:<port>", "token": "<secret>"}: <name> in the chat's config folder, else
+    in .lagomchat/ of the install; {} for none"""
+    for f in (auth.CONF / name, _install_file(name)):
         try:
             c = json.loads(f.read_text()) if f and f.is_file() else None
         except (OSError, ValueError):
@@ -5885,14 +5902,7 @@ _stt_open: dict[str, int] = {}                          # a person -> their line
 
 
 def stt_conf() -> dict:
-    for f in (auth.CONF / "stt.json", _install_file("stt.json")):
-        try:
-            c = json.loads(f.read_text()) if f and f.is_file() else None
-        except (OSError, ValueError):
-            c = None
-        if isinstance(c, dict) and re.match(r"https?://", str(c.get("url") or "")):
-            return c
-    return {}
+    return svc_conf("stt.json")
 
 
 def stt_down(why: str) -> None:
@@ -6062,8 +6072,6 @@ async def api_vt_say(req: web.Request) -> web.Response:
     v = await need_viewer(req)
     if not _same_page(req):
         return web.json_response({"ok": False, "error": "refused: another site's page"}, status=403)
-    if v["role"] not in ("owner", "verified"):
-        return web.json_response({"ok": False, "error": "refused"}, status=403)
     if not tts_conf():
         return web.json_response({"ok": False, "error": "off"}, status=404)
     try:
@@ -9974,7 +9982,7 @@ def main():
         except Exception as x:                          # noqa: BLE001 - a plugin never stops the chat
             print(f"[plugin] {name} skipped: {x!r}", flush=True)
     # /ai-tools/: the AI tools of the install's machines (the owner, #4976); an agent reads them with the local key or its token
-    aitools.setup(app, viewer_of, lambda r: local_key_ok(r) or token_of(r) is not None)
+    aitools.setup(app, viewer_of, lambda r: local_key_ok(r) or token_of(r) is not None, _same_page)
     app.router.add_get("/ws", ws_ops)
     app.router.add_get("/listen", ws_listen)
     app.router.add_get("/watch", ws_watch)

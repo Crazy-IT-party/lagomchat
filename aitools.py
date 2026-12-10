@@ -36,6 +36,7 @@ STATE_TTL = 8                       # s: the live states of all services are ask
 
 _viewer_of = None
 _local_key_ok = None
+_same_page = None
 _state: dict = {"at": 0.0, "map": {}, "lock": None}
 
 
@@ -165,6 +166,8 @@ def _action_line(svc: dict, act: str) -> str:
     plist = shlex.quote(os.path.expanduser(str(svc.get("plist") or f"~/Library/LaunchAgents/{svc['unit']}.plist")))
     if act == "start":
         return f"launchctl bootstrap gui/$(id -u) {plist} 2>/dev/null; launchctl kickstart gui/$(id -u)/{u}"
+    if act == "restart":                         # bootout only unloads it: Restart left a launchd service stopped (the release audit)
+        return f"launchctl kickstart -k gui/$(id -u)/{u}"
     return f"launchctl bootout gui/$(id -u)/{u}"
 
 
@@ -193,11 +196,6 @@ async def need(req, owner=False) -> str:
     return r
 
 
-def _same_page(req) -> bool:
-    org, host = req.headers.get("Origin"), req.headers.get("X-Forwarded-Host") or req.headers.get("Host")
-    if org:
-        return urlparse(org).netloc in (host, req.headers.get("Host"))
-    return req.headers.get("Sec-Fetch-Site") == "same-origin"
 
 
 NOSTORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
@@ -292,9 +290,9 @@ async def to_slash(_req):
     raise web.HTTPFound("/ai-tools/")
 
 
-def setup(app, viewer_of, local_key_ok) -> None:
-    global _viewer_of, _local_key_ok
-    _viewer_of, _local_key_ok = viewer_of, local_key_ok
+def setup(app, viewer_of, local_key_ok, same_page) -> None:
+    global _viewer_of, _local_key_ok, _same_page
+    _viewer_of, _local_key_ok, _same_page = viewer_of, local_key_ok, same_page   # the server's check, not a copy of it
     app.router.add_get("/ai-tools", to_slash)
     app.router.add_get("/ai-tools/", index)
     app.router.add_get("/ai-tools/api/list", api_list)

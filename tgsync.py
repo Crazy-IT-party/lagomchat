@@ -286,7 +286,7 @@ async def send(cl, peer: int, text: str, files: list[str], reply: int = 0, spoil
 
 
 def _peer_of(u) -> int | None:
-    """the chat (its marked id, as `dialogs` gives it) a Telegram update is about; None: none or not known"""
+    """the chat a Telegram update is about, by its marked id (a group -id, a channel -100id); None: none or not known"""
     from telethon import utils
     from telethon.tl import types as t
     if isinstance(u, t.UpdateShortMessage):
@@ -305,13 +305,20 @@ def _peer_of(u) -> int | None:
 def watch(cl, peer, poke) -> None:
     """Telegram's own updates, as they come on the open connection (the owner #4913): one about the chat `peer()` names - a new
     message, an edit, a reaction, a read, a deletion - calls poke(), so the chat looks at once instead of at its next minute"""
-    from telethon import events
+    from telethon import events, utils
     from telethon.tl import types as t
+
+    def bare(x):                                              # the id without its mark: `dialogs` gives a group's or a channel's
+        try:                                                  # bare id, an update its marked one - they never matched, so a group
+            return utils.resolve_id(int(x))[0]                # or a channel waited for its next minute (the release audit)
+        except (TypeError, ValueError):
+            return None
 
     async def got(u):
         if isinstance(u, (t.UpdateDeleteMessages, t.UpdateDeleteChannelMessages)) and not isinstance(getattr(u, "channel_id", None), int):
             return                                            # a deletion names no chat; deletions there are not followed anyway
-        if _peer_of(u) == peer():
+        p, want = _peer_of(u), peer()
+        if p is not None and want is not None and bare(p) == bare(want):
             poke()
     cl.add_event_handler(got, events.Raw)
 
