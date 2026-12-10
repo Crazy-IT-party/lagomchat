@@ -53,14 +53,11 @@ final class Chat: NSObject, ObservableObject {
     private var lastBadge = 0
     private var typed = false
     private var saved: [ObjectIdentifier: URL] = [:]   // downloads on their way to the share sheet, each by its own
-    /// the app shows the list of chats itself (#5227): an iPad from the start, an iPhone once it has a hinge (the Duo); iOS 18 and later
+    /// the app shows the list of chats itself (#5227): an iPad from the start, an iPhone once it has a hinge (the Duo)
     private(set) var native = false
     private var chats: [ChatItem] = []              // the list as the page sent it last
     lazy var panes = Panes(chat: self)
-    lazy var shell: UIViewController = {
-        if #available(iOS 18.0, *) { return Tabs(chat: self) }
-        return Holder(panes)
-    }()
+    lazy var shell = Shell(chat: self)
 
     private var address: URL? {
         guard let s = UserDefaults.standard.string(forKey: Chat.key)?.trimmingCharacters(in: .whitespaces), !s.isEmpty,
@@ -89,7 +86,7 @@ final class Chat: NSObject, ObservableObject {
         web = WKWebView(frame: .zero, configuration: conf)
         super.init()
         conf.userContentController.add(Relay(self), name: "lagomChats")
-        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad { nativeOn() }
+        if UIDevice.current.userInterfaceIdiom == .pad { nativeOn() }
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
@@ -115,12 +112,12 @@ final class Chat: NSObject, ObservableObject {
     }
 
     private func tabsShow() {
-        if #available(iOS 18.0, *), let t = shell as? Tabs { t.show(chats) }
+        shell.show(chats)
     }
 
     /// the phone has a hinge: an iPhone Duo. Its navigation area takes the list
     func hasHinge() {
-        guard #available(iOS 18.0, *), !native else { return }
+        guard !native else { return }
         nativeOn()
         web.evaluateJavaScript("window.__acNativeChats = 1; document.documentElement.classList.add('nativechats')")
         tabsShow()

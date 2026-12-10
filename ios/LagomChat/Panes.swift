@@ -1,7 +1,8 @@
 // The app's window in parts (the owner, #5227): the chat's page, and beside it what a phone that folds or an iPad has room for.
 // - The list of chats: the page sends it (its handler `lagomChats`: each chat's address, name, colour, picture and unread count);
-//   on an iPhone Duo and an iPad the app shows it as its own tabs - the system puts them into the Duo's navigation area at the
-//   side, an iPad's sidebar - and the page leaves its rail out (window.__acNativeChats). A plain iPhone keeps the page's rail.
+//   on an iPhone Duo and an iPad the app shows it in a rail of its own - on the Duo on the edge of the system's vertical bar, all
+//   the chats, scrolled (a tab bar shows four, #5267) - and the page leaves its rail out (window.__acNativeChats). A plain iPhone
+//   keeps the page's rail.
 // - The hinge and the fold (iOS 27.1): told to the page (window.__acPose). Half open like a book, the fold down the middle, the
 //   page is left of it and its side panel (?part=side, a second page of the same chat) right of it; across, like a laptop, the
 //   page keeps its message box below the fold itself.
@@ -171,124 +172,209 @@ final class SideNav: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// a tab's page: the parts are moved into the one that is shown
-final class Holder: UIViewController {
-    let panes: Panes
-    let url: String?                                   // the chat of its tab
-    init(_ p: Panes, url: String? = nil) { panes = p; self.url = url; super.init(nibName: nil, bundle: nil) }
+/// the window: the chat's parts, and the app's own rail of chats beside them where it shows the list itself (the owner, #5267:
+/// a system tab bar shows four and hides the rest under More). On the iPhone Duo the rail stands on the edge of the system's
+/// vertical bar, under its status (a bar layout region, iOS 27.1); on an iPad on the left, as the page's rail
+final class Shell: UIViewController {
+    unowned let chat: Chat
+    private let rail: Rail
+    private var items: [ChatItem] = []
+    private var went: (url: String, at: Date)?
+    static let width: CGFloat = 60
+
+    init(chat: Chat) {
+        self.chat = chat
+        rail = Rail()
+        super.init(nibName: nil, bundle: nil)
+        rail.tap = { [weak self] url in self?.picked(url) }
+    }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.addSubview(chat.panes)
+        view.addSubview(rail)
+        rail.isHidden = true
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (s: Shell, _: UITraitCollection) in s.view.setNeedsLayout() }
+        }
     }
 
-    // a tab shown by a tap - also one picked from the bar's More list, which tells the tab bar's delegate nothing (the owner, #5260):
-    // the page goes to its chat
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        if #available(iOS 18.0, *), let u = url { (panes.chat.shell as? Tabs)?.picked(u) }
+    /// the edge the rail stands on: the one of the system's vertical bar, else the leading one
+    private var trailing: Bool {
+        if #available(iOS 27.1, *) {
+            let e = traitCollection.verticalBarEdge
+            if e != .unspecified { return (e == .trailing) == (view.effectiveUserInterfaceLayoutDirection == .leftToRight) }
+        }
+        return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        guard panes.superview !== view else { return }
-        panes.removeFromSuperview()
-        panes.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(panes)
-        let g = view.safeAreaLayoutGuide          // the bars, the vertical one of the Duo too, keep their room
-        NSLayoutConstraint.activate([
-            panes.leadingAnchor.constraint(equalTo: g.leadingAnchor), panes.trailingAnchor.constraint(equalTo: g.trailingAnchor),
-            panes.topAnchor.constraint(equalTo: g.topAnchor), panes.bottomAnchor.constraint(equalTo: g.bottomAnchor),
-        ])
-    }
-}
-
-/// the window: tabs of the chats where the app shows the list itself (iOS 18 and later), else the page alone
-@available(iOS 18.0, *)
-final class Tabs: UITabBarController, UITabBarControllerDelegate {
-    unowned let chat: Chat
-    private var items: [ChatItem] = []
-    private var quiet = false                          // a tab chosen by the app, not by a tap
-
-    init(chat: Chat) {
-        self.chat = chat
-        super.init(nibName: nil, bundle: nil)
-        delegate = self
-        mode = .tabSidebar
-        view.backgroundColor = .clear
-        one()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// the page alone, no bar: a plain iPhone, or before the list came
-    private func one() {
-        let p = chat.panes
-        tabs = [UITab(title: "LagomChat", image: nil, identifier: "one") { _ in Holder(p) }]
-        setTabBarHidden(true, animated: false)
-    }
-
-    func show(_ list: [ChatItem]) {
-        guard chat.native, !list.isEmpty else {
-            if !items.isEmpty { items = []; one() }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let safe = view.bounds.inset(by: view.safeAreaInsets)
+        guard chat.native, !items.isEmpty else {
+            rail.isHidden = true
+            chat.panes.frame = safe
             return
         }
-        let same = list.map { $0.url + "\n" + $0.title } == items.map { $0.url + "\n" + $0.title }
-        if !same {
-            let p = chat.panes
-            quiet = true
-            tabs = list.map { c in
-                UITab(title: c.title, image: Tabs.icon(c), identifier: c.url) { _ in Holder(p, url: c.url) }
-            }
-            // the chat shown chosen at once, in the same turn: the first tab, which the new list selects by itself, never appears
-            if let h = list.first(where: { $0.here }), let t = tabs.first(where: { $0.identifier == h.url }) { selectedTab = t }
-            quiet = false
+        let right = trailing
+        var r: CGRect
+        if #available(iOS 27.1, *) {
+            r = view.layoutGuide(for: .bar(onEdge: right ? NSDirectionalRectEdge.trailing : .leading, extent: Shell.width)).layoutFrame
+            if r.width < 1 || r.height < 1 { r = .null }
+        } else { r = .null }
+        if r.isNull {
+            r = CGRect(x: right ? safe.maxX - Shell.width : safe.minX, y: safe.minY, width: Shell.width, height: safe.height)
         }
-        for c in list {
-            guard let t = tabs.first(where: { $0.identifier == c.url }) else { continue }
-            let was = items.first(where: { $0.url == c.url })
-            if !same || was?.img != c.img || was?.color != c.color || was?.running != c.running { t.image = Tabs.icon(c) }
-            t.badgeValue = c.unread > 0 && !c.here ? (c.unread > 99 ? "99+" : String(c.unread)) : nil
-        }
-        items = list
-        if isTabBarHidden { setTabBarHidden(false, animated: false) }
-        if let h = list.first(where: { $0.here }), let t = tabs.first(where: { $0.identifier == h.url }), selectedTab !== t {
-            quiet = true
-            selectedTab = t
-            quiet = false
-        }
+        var p = safe
+        if right { p.size.width = max(0, min(safe.maxX, r.minX) - safe.minX) }
+        else { let x = max(safe.minX, r.maxX); p.size.width = max(0, safe.maxX - x); p.origin.x = x }
+        rail.isHidden = false
+        rail.frame = r
+        chat.panes.frame = p
+        let k = "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height)) | \(Int(p.minX)),\(Int(p.minY)) \(Int(p.width))x\(Int(p.height))"
+        if k != laid { laid = k; trace("rail \(k), the parts beside it") }
+    }
+    private var laid = ""
+
+    func show(_ list: [ChatItem]) {
+        items = chat.native ? list : []
+        rail.show(items)
+        view.setNeedsLayout()
     }
 
-    func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
-        picked(selectedTab.identifier)
-    }
-
-    private var went: (url: String, at: Date)?
-    /// a chat's tab tapped, in the bar or in its More list: the page goes there, once (the delegate and the tab's page both tell it)
+    /// a chat of the rail tapped: the page goes there, once
     func picked(_ url: String) {
-        guard !quiet, items.contains(where: { $0.url == url && !$0.here }) else { return }
+        guard items.contains(where: { $0.url == url && !$0.here }) else { return }
         if let w = went, w.url == url, Date().timeIntervalSince(w.at) < 3 { return }
         went = (url, Date())
         chat.go(url)
     }
+}
+
+/// the column of the chats: a circle each (its picture, else its colour and letters), the unread count on it, a ring round the
+/// chat shown; it scrolls when they do not fit
+final class Rail: UIView {
+    var tap: ((String) -> Void)?
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private var shown: [ChatItem] = []
+    static let side: CGFloat = 44
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = true
+        addSubview(scroll)
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        let c = scroll.contentLayoutGuide, f = scroll.frameLayoutGuide
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: c.topAnchor, constant: 10), stack.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -10),
+            stack.leadingAnchor.constraint(equalTo: c.leadingAnchor), stack.trailingAnchor.constraint(equalTo: c.trailingAnchor),
+            stack.widthAnchor.constraint(equalTo: f.widthAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        scroll.frame = bounds
+    }
+
+    func show(_ list: [ChatItem]) {
+        if list.map({ $0.url }) != shown.map({ $0.url }) {
+            stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for c in list { stack.addArrangedSubview(Dot(c.url) { [weak self] u in self?.tap?(u) }) }
+        }
+        for (v, c) in zip(stack.arrangedSubviews, list) {
+            guard let d = v as? Dot else { continue }
+            let was = shown.first(where: { $0.url == c.url })
+            if was == nil || was?.img != c.img || was?.color != c.color || was?.running != c.running || was?.title != c.title {
+                d.setImage(Rail.icon(c, side: Rail.side), for: .normal)
+                d.accessibilityLabel = c.title
+            }
+            d.here = c.here
+            d.count = c.here ? 0 : c.unread
+        }
+        let first = shown.isEmpty
+        shown = list
+        // the chat shown in sight, once the column has its size
+        if let i = list.firstIndex(where: { $0.here }), first || !scroll.bounds.contains(stack.arrangedSubviews[i].frame) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, i < self.stack.arrangedSubviews.count else { return }
+                self.layoutIfNeeded()
+                self.scroll.scrollRectToVisible(self.stack.arrangedSubviews[i].frame.insetBy(dx: 0, dy: -12), animated: !first)
+            }
+        }
+    }
+
+    /// one chat's circle
+    final class Dot: UIButton {
+        let url: String
+        private let ring = CAShapeLayer()
+        private let badge = UILabel()
+        var here = false { didSet { ring.isHidden = !here } }
+        var count = 0 {
+            didSet {
+                badge.isHidden = count == 0
+                badge.text = count > 99 ? "99+" : String(count)
+                setNeedsLayout()
+            }
+        }
+
+        init(_ url: String, tap: @escaping (String) -> Void) {
+            self.url = url
+            super.init(frame: .zero)
+            translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: Rail.side), heightAnchor.constraint(equalToConstant: Rail.side)])
+            ring.fillColor = nil
+            ring.strokeColor = UIColor.tintColor.cgColor
+            ring.lineWidth = 2
+            ring.isHidden = true
+            layer.addSublayer(ring)
+            badge.font = .systemFont(ofSize: 12, weight: .semibold)
+            badge.textColor = .white
+            badge.textAlignment = .center
+            badge.backgroundColor = UIColor(red: 0.9, green: 0.25, blue: 0.23, alpha: 1)
+            badge.layer.masksToBounds = true
+            badge.layer.cornerRadius = 10
+            badge.isHidden = true
+            addSubview(badge)
+            addAction(UIAction { [unowned self] _ in tap(self.url) }, for: .touchUpInside)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            ring.path = UIBezierPath(ovalIn: bounds.insetBy(dx: -4, dy: -4)).cgPath
+            let w = max(20, (badge.text as NSString? ?? "").size(withAttributes: [.font: badge.font!]).width + 10)
+            badge.frame = CGRect(x: bounds.maxX - w + 5, y: -5, width: w, height: 20)
+        }
+
+        override func tintColorDidChange() { super.tintColorDidChange(); ring.strokeColor = tintColor.cgColor }
+    }
 
     /// a chat's circle: its picture, else its colour and the first letters of its name, as the page's rail draws it
-    static func icon(_ c: ChatItem) -> UIImage {
-        let side: CGFloat = 28
+    static func icon(_ c: ChatItem, side: CGFloat) -> UIImage {
         let r = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
         let img = r.image { ctx in
             let box = CGRect(x: 0, y: 0, width: side, height: side)
             UIBezierPath(ovalIn: box).addClip()
-            if let pic = Tabs.picture(c.img) {
+            if let pic = Rail.picture(c.img) {
                 let s = max(side / pic.size.width, side / pic.size.height)
                 let w = pic.size.width * s, h = pic.size.height * s
                 pic.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
             } else {
-                (Tabs.colour(c.color) ?? .systemGray).setFill()
+                (Rail.colour(c.color) ?? .systemGray).setFill()
                 ctx.fill(box)
                 let words = c.title.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "." }).prefix(2)
                 let t = words.compactMap { $0.first.map(String.init) }.joined().uppercased()
-                let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: t.count > 1 ? 11 : 13, weight: .semibold), .foregroundColor: UIColor.white]
+                let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: side * (t.count > 1 ? 0.36 : 0.44), weight: .semibold), .foregroundColor: UIColor.white]
                 let sz = (t as NSString).size(withAttributes: a)
                 (t as NSString).draw(at: CGPoint(x: (side - sz.width) / 2, y: (side - sz.height) / 2), withAttributes: a)
             }
