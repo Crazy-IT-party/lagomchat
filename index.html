@@ -12,6 +12,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500&family=Fira+Sans+Condensed:wght@500;600&family=Fira+Sans+Extra+Condensed:wght@500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
 <script>if (location.hash === '#settings') document.documentElement.classList.add('setonly');</script>
+<script>/* one part of the page alone (the owner, #5227): ?part=chats | top | log | compose | side, for the iPhone and iPad app that shows
+   the parts in panes of its own; the side panel alone is the whole of it, as a phone opens it. The app that draws the list of chats
+   itself (window.__acNativeChats, set before the page) has the page leave its own rail out */
+{ const r = document.documentElement, p = new URLSearchParams(location.search).get('part');
+  if (/^(chats|top|log|compose|side)$/.test(p || '')) r.classList.add('part', 'part-' + p);
+  if (p === 'side') r.classList.add('sideopen');
+  if (window.__acNativeChats) r.classList.add('nativechats'); }</script>
 <script>try { if (localStorage.getItem('ac_thm') === null && localStorage.getItem('ac_theme')) localStorage.setItem('ac_thm', localStorage.getItem('ac_theme'));   /* the theme is each chat's own under its new name (#3797): a page of before, still open or loaded from the cache, shared ac_theme and took the shared one back */
   const t = localStorage.getItem('ac_thm'); if (t && t !== 'system' && /^[a-z]{2,12}$/.test(t)) document.documentElement.dataset.theme = t; if (localStorage.getItem('ac_side') === 'left') document.documentElement.classList.add('side-left'); const sz = { 0: .8, 1: .9, 3: 1.1, 4: 1.2 }, z = sz[localStorage.getItem('ac_tbs')], y = sz[localStorage.getItem('ac_sbs')], st = document.documentElement.style; if (z) { st.setProperty('--tbs', z); st.setProperty('--tbs-inv', 1 / z); } if (y) st.setProperty('--sbs', y); const tn = localStorage.getItem('ac_tint'); if (/^#[0-9a-f]{6}$/.test(tn || '')) { st.setProperty('--tint', tn); document.documentElement.classList.add('tinted'); } } catch {}</script>
 <style>
@@ -2016,6 +2023,25 @@
   #evs .ev.pfold:hover u, #evs .ev.pfopen:hover .vtxt { text-decoration: underline; }
   #chatPop .icoed .hint { font-size: 12px; opacity: .65; grid-column: 2; margin-top: -2px; }   /* under the Picture button, not in the picture's narrow column (the owner, #2162) */
   #chatPop.icodrop { outline: 2px dashed var(--accent, #c8553d); outline-offset: -6px; }
+  /* one part of the page alone (?part=..., the owner #5227): the iPhone / iPad app shows the parts in panes of its own */
+  html.part body.has-chats, html.part body.has-chats.chats-off { padding: 0; }
+  html.part #chatsFold, html.part:not(.part-chats) #chats, html.part-chats .app { display: none !important; }
+  html.part-chats #chats { width: 100%; border: 0; border-radius: 0; }
+  html.part-top .app, html.part-compose .app { height: auto; grid-template-rows: auto; }
+  html.part-top .app > .body, html.part-top .compose, html.part-compose header, html.part-compose .app > .body { display: none !important; }
+  html.part-log .app, html.part-side .app { grid-template-rows: minmax(0, 1fr); }
+  html.part-log header, html.part-log .compose, html.part-side header, html.part-side .compose { display: none !important; }
+  html.part-log .body, html.part-side .body { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; }
+  html.part-log #resz, html.part-log #rail, html.part-log aside, html.part-log #panelBtn { display: none !important; }
+  html.part-side #log, html.part-side #resz, html.part-side #rail, html.part-side #panelBtn, html.part-side #sideClose { display: none !important; }
+  html.part-side aside { display: block !important; }
+  /* the app draws the list of chats itself (the owner, #5227: on the iPhone Duo in its navigation area): no rail of the page */
+  html.nativechats body.has-chats, html.nativechats body.has-chats.chats-off { padding-left: 0; padding-right: 0; }
+  html.nativechats #chats, html.nativechats #chatsFold, html.nativechats #chatPop { display: none !important; }
+  html.nativechats .acct { right: 18px !important; }
+  /* the iPhone Duo half open as a tent or a laptop, the fold across the screen (the app tells where, #5227): the history above the
+     fold, the message box and the keyboard below it */
+  html.fold-h .compose { min-height: var(--fold-below, 0px); box-sizing: border-box; align-content: flex-end; }
 </style>
 </head>
 <body class="has-chats">
@@ -6635,9 +6661,43 @@ async function chatsLoad() {
 // Unfolded, the inner screen is another size, and the class goes with the resize the unfolding makes
 function duoOut() {
   const is = (w, h, d) => Math.abs(Math.min(w, h) - 466) <= d && Math.abs(Math.max(w, h) - 678) <= d;
-  document.documentElement.classList.toggle('duo-out', is(screen.width, screen.height, 0) || is(innerWidth, innerHeight, 3));
+  // the app on a phone with a hinge says how it is folded (__acPose below): closed is the outer screen, whatever the sizes
+  document.documentElement.classList.toggle('duo-out', POSE ? POSE.s === 'closed' : is(screen.width, screen.height, 0) || is(innerWidth, innerHeight, 3));
 }
+// the iPhone Duo's hinge and fold, from the app (the owner, #5227): WebKit has no word of them, so the app calls this when they change.
+// p = { s: 'closed' | 'half' | 'open', fold: { x, y, w, h } in the page's pixels | null }. A fold across the screen (a tent, a laptop)
+// keeps the message box below it; a fold down the middle (a book) the app answers itself, with the side panel in a pane of its own
+let POSE = null;
+window.__acPose = p => {
+  POSE = p && typeof p === 'object' ? p : null;
+  const r = document.documentElement, f = POSE && POSE.s === 'half' && POSE.fold, across = !!(f && f.w > f.h);
+  for (const k of ['closed', 'half', 'open']) r.classList.toggle('pose-' + k, !!POSE && POSE.s === k);
+  r.classList.toggle('fold-h', across); r.classList.toggle('fold-v', !!f && !across);
+  if (across) r.style.setProperty('--fold-below', Math.max(0, innerHeight - f.y - f.h) + 'px'); else r.style.removeProperty('--fold-below');
+  duoOut();
+};
 duoOut(); addEventListener('resize', duoOut);
+// the list of chats for the app that draws it itself (the owner, #5227: the iPhone Duo's navigation area, an iPad's sidebar): the
+// order of the rail, each with its name, colour, picture (as data, the app has no cookies of the chat) and unread count. The app
+// takes one to the page by __acGo; it sends nothing else
+window.__acGo = u => { const c = (CHATS || []).find(x => x.url === u); if (c && !c.here) chatGo(c.url); };
+const ICO_DATA = new Map();
+function chatsToApp() {
+  const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.lagomChats; if (!h || !CHATS) return;
+  const lay = layTree(false), flat = lay ? lay.flatMap(it => typeof it === 'string' ? [it] : it.u) : null;
+  const order = flat ? flat.map(u => CHATS.find(c => c.url === u)).filter(Boolean) : [...CHATS.filter(c => c.main), ...CHATS.filter(c => !c.main)];
+  const list = order.map(c => {
+    const src = c.icon && c.icon.img ? new URL('chaticon/' + encodeURIComponent(c.icon.img), location.href).href : '';
+    if (src && !ICO_DATA.has(src)) {
+      ICO_DATA.set(src, '');
+      fetch(src, { credentials: 'same-origin' }).then(r => r.ok ? r.blob() : null).then(b => b && new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }))
+        .then(d => { if (d) { ICO_DATA.set(src, d); clearTimeout(chatsToApp.t); chatsToApp.t = setTimeout(chatsToApp, 150); } }).catch(() => {});   // the pictures that come together: one message
+    }
+    return { url: c.url, title: c.title, here: !!c.here, running: !!c.running, unread: c.unread || 0, color: chatCol(c), img: ICO_DATA.get(src) || '' };
+  });
+  const sig = JSON.stringify(list); if (sig === chatsToApp.sig) return; chatsToApp.sig = sig;
+  try { h.postMessage(list); } catch { /* an app of before has no such handler */ }
+}
 // the rail folded away or back (the owner, #3968): by the pill on its edge; folded, by the line left of it too. Kept by this chat
 // as the side panel's sections are (ac_fold_*: the chat's server keeps those, so a pane of the app has it as well)
 let chatsFoldApply = () => {};
@@ -6685,6 +6745,7 @@ function chatsPaint() {
     `<button type="button" class="ch add down" data-chat="@" title="${esc(T('Add a chat'))}" aria-label="${esc(T('Add a chat'))}">${svgI('link', 19)}</button>` +
     (ME.role === 'owner' ? `<button type="button" class="ch add" data-chat="+" title="${esc(T('New chat'))}" aria-label="${esc(T('New chat'))}">${svgI('plus', 20)}</button>` : '');
   if (nav._h !== html) { nav._h = html; nav.innerHTML = html; }     // the same again: the buttons stay, a press that began on one ends on it
+  chatsToApp();
 }
 // the rail's order and folders (the owner, #2708): mine alone, in a cookie beside the list of my chats, so every chat's page shows the
 // same. [url | {id, n: name, o: open, u: [urls]}]; a chat that is in no place yet goes to the end
@@ -10168,7 +10229,7 @@ function unloadTo(cut) {
   const b = $('#sideBtn'), x = $('#sideClose'), root = document.documentElement;
   b.title = T('Show the side panel'); b.setAttribute('aria-label', b.title);
   x.innerHTML = svgI('x', 15) + esc(T('Close'));
-  const shut = () => root.classList.remove('sideopen');
+  const shut = () => { if (!root.classList.contains('part-side')) root.classList.remove('sideopen'); };   // the side panel alone (?part=side) is never shut
   b.onclick = () => { root.classList.remove('calopen'); root.classList.toggle('sideopen'); }; x.onclick = shut;
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && root.classList.contains('sideopen') && !e.target.closest('aside input, aside select, aside textarea')) shut(); });
   matchMedia('(max-width: 52rem)').addEventListener('change', shut);
@@ -10180,7 +10241,7 @@ function unloadTo(cut) {
   const back = () => { on = drag = false; asd.style.transform = ''; };
   asd.addEventListener('touchstart', e => {
     back(); const t = e.touches[0];
-    if (!root.classList.contains('sideopen') || e.touches.length !== 1 || t.clientX > innerWidth / 2 || e.target.closest('input, textarea, select, video, canvas') || sideways(e.target)) return;
+    if (!root.classList.contains('sideopen') || root.classList.contains('part-side') || e.touches.length !== 1 || t.clientX > innerWidth / 2 || e.target.closest('input, textarea, select, video, canvas') || sideways(e.target)) return;
     sx = t.clientX; sy = t.clientY; on = true;
   }, { passive: true });
   asd.addEventListener('touchmove', e => {

@@ -13,7 +13,8 @@ struct LagomChatApp: App {
 
     var body: some Scene {
         WindowGroup {
-            WebBox(web: chat.web)
+            ShellBox(chat: chat)                                  // the page and the parts around it: Panes.swift
+                .ignoresSafeArea(.container)                          // the bars keep their room in UIKit, the keyboard's is SwiftUI's
                 .background(Color(chat.under).ignoresSafeArea())      // around the page: the page's own colour, not a white strip
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in chat.back() }
         }
@@ -33,10 +34,11 @@ func trace(_ s: @autoclosure () -> String) {
     #endif
 }
 
-struct WebBox: UIViewRepresentable {
-    let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+/// the page's messages to the app, held weakly: the web view's controller keeps its handlers
+final class Relay: NSObject, WKScriptMessageHandler {
+    weak var to: Chat?
+    init(_ c: Chat) { to = c }
+    func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) { to?.message(m) }
 }
 
 final class Chat: NSObject, ObservableObject {
@@ -44,13 +46,21 @@ final class Chat: NSObject, ObservableObject {
     let web: WKWebView
     @Published var under = UIColor.systemBackground
     private var watch: [NSKeyValueObservation] = []
-    private var shown: String?                     // the address the web view was last sent to
+    private(set) var shown: String?                // the address the web view was last sent to
     private var onStart: String?                   // what the start page is told once it is loaded
     private var lastNotice: (at: Date, key: String)?
     private var asked = false
     private var lastBadge = 0
     private var typed = false
     private var saved: [ObjectIdentifier: URL] = [:]   // downloads on their way to the share sheet, each by its own
+    /// the app shows the list of chats itself (#5227): an iPad from the start, an iPhone once it has a hinge (the Duo); iOS 18 and later
+    private(set) var native = false
+    private var chats: [ChatItem] = []              // the list as the page sent it last
+    lazy var panes = Panes(chat: self)
+    lazy var shell: UIViewController = {
+        if #available(iOS 18.0, *) { return Tabs(chat: self) }
+        return Holder(panes)
+    }()
 
     private var address: URL? {
         guard let s = UserDefaults.standard.string(forKey: Chat.key)?.trimmingCharacters(in: .whitespaces), !s.isEmpty,
@@ -78,6 +88,8 @@ final class Chat: NSObject, ObservableObject {
                                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: conf)
         super.init()
+        conf.userContentController.add(Relay(self), name: "lagomChats")
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad { nativeOn() }
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
@@ -85,9 +97,48 @@ final class Chat: NSObject, ObservableObject {
         watch = [
             web.observe(\.title) { [weak self] w, _ in self?.titled(w.title ?? "") },
             web.observe(\.underPageBackgroundColor, options: [.initial]) { [weak self] w, _ in self?.under = w.underPageBackgroundColor ?? .systemBackground },
+            web.observe(\.url) { [weak self] _, _ in self?.panes.followed() },
         ]
         UNUserNotificationCenter.current().delegate = self
         open()
+    }
+
+    // MARK: the list of chats and the hinge (#5227)
+
+    /// the page's list of chats: kept, and shown where the app shows it itself
+    func message(_ m: WKScriptMessage) {
+        guard m.name == "lagomChats", m.frameInfo.isMainFrame, m.webView === web, ofChat(m.frameInfo.securityOrigin.host),
+              let a = m.body as? [[String: Any]] else { return }
+        chats = a.prefix(200).compactMap(ChatItem.init)
+        trace("chats \(chats.count)")
+        tabsShow()
+    }
+
+    private func tabsShow() {
+        if #available(iOS 18.0, *), let t = shell as? Tabs { t.show(chats) }
+    }
+
+    /// the phone has a hinge: an iPhone Duo. Its navigation area takes the list
+    func hasHinge() {
+        guard #available(iOS 18.0, *), !native else { return }
+        nativeOn()
+        web.evaluateJavaScript("window.__acNativeChats = 1; document.documentElement.classList.add('nativechats')")
+        tabsShow()
+    }
+
+    private func nativeOn() {
+        native = true
+        trace("the list of chats is the app's")
+        // every page after this one knows it before it paints: no rail of its own
+        web.configuration.userContentController.addUserScript(WKUserScript(source: "window.__acNativeChats = 1;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    /// a chat of the list tapped: the page goes there, as by its own rail
+    func go(_ url: String) {
+        guard let u = URL(string: url), Chat.isWeb(u), ofChat(u.host) || chats.contains(where: { $0.url == url }) else { return }
+        trace("go \(url)")
+        if Chat.isWeb(web.url) { web.evaluateJavaScript("window.__acGo ? window.__acGo(\(Chat.js(url))) : (location.href = \(Chat.js(url)))") }
+        else { web.load(URLRequest(url: u)) }
     }
 
     static func js(_ s: String) -> String {       // a string as a JavaScript literal
@@ -216,6 +267,7 @@ extension Chat: WKNavigationDelegate {
             #endif
         } else {
             askNotifications()
+            panes.pose(force: true)
         }
     }
 
