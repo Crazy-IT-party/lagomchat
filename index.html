@@ -6685,11 +6685,18 @@ duoOut(); addEventListener('resize', duoOut);
 // order of the rail, each with its name, colour, picture (as data, the app has no cookies of the chat) and unread count. The app
 // takes one to the page by __acGo; it sends nothing else
 window.__acGo = u => { const c = (CHATS || []).find(x => x.url === u); if (c && !c.here) chatGo(c.url); };
+window.__acFold = id => { if (typeof id === 'string' && (layTree(false) || []).some(x => x.id === id)) layFold(id, f => { f.o = f.o ? 0 : 1; }); };   // a folder opened or closed in the app: as by a click on the rail (#5270)
 const ICO_DATA = new Map();
 function chatsToApp() {
   const h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.lagomChats; if (!h || !CHATS) return;
-  const lay = layTree(false), flat = lay ? lay.flatMap(it => typeof it === 'string' ? [it] : it.u) : null;
-  const order = flat ? flat.map(u => CHATS.find(c => c.url === u)).filter(Boolean) : [...CHATS.filter(c => c.main), ...CHATS.filter(c => !c.main)];
+  // the folders too (the owner, #5270): a chat in one carries its id, name and whether it is open
+  const lay = layTree(false), byUrl = u => CHATS.find(c => c.url === u), inF = new Map();
+  const order = lay ? lay.flatMap(it => {
+    if (typeof it === 'string') return [byUrl(it)];
+    const cs = it.u.map(byUrl).filter(Boolean), name = it.n || cs.map(c => c.title).join(', ');
+    cs.forEach(c => inF.set(c.url, { fold: it.id, fname: name, fopen: !!it.o }));
+    return cs;
+  }).filter(Boolean) : [...CHATS.filter(c => c.main), ...CHATS.filter(c => !c.main)];
   const list = order.map(c => {
     const src = c.icon && c.icon.img ? new URL('chaticon/' + encodeURIComponent(c.icon.img), location.href).href : '';
     if (src && !ICO_DATA.has(src)) {
@@ -6697,7 +6704,7 @@ function chatsToApp() {
       fetch(src, { credentials: 'same-origin' }).then(r => r.ok ? r.blob() : null).then(b => b && new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }))
         .then(d => { if (d) { ICO_DATA.set(src, d); clearTimeout(chatsToApp.t); chatsToApp.t = setTimeout(chatsToApp, 150); } }).catch(() => {});   // the pictures that come together: one message
     }
-    return { url: c.url, title: c.title, here: !!c.here, running: !!c.running, unread: c.unread || 0, color: chatCol(c), img: ICO_DATA.get(src) || '' };
+    return { url: c.url, title: c.title, here: !!c.here, running: !!c.running, unread: c.unread || 0, color: chatCol(c), img: ICO_DATA.get(src) || '', ...(inF.get(c.url) || {}) };
   });
   const sig = JSON.stringify(list); if (sig === chatsToApp.sig) return; chatsToApp.sig = sig;
   try { h.postMessage(list); } catch { /* an app of before has no such handler */ }

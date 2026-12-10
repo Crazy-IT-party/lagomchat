@@ -12,6 +12,7 @@ import WebKit
 /// one chat of the list, as the page sends it
 struct ChatItem: Equatable {
     let url: String, title: String, here: Bool, running: Bool, unread: Int, color: String, img: String
+    let fold: String, fname: String, fopen: Bool          // the folder of the rail it is in (#5270), "" for none
 
     init?(_ d: [String: Any]) {
         guard let u = d["url"] as? String, URL(string: u).map(Chat.isWeb) == true else { return nil }
@@ -22,6 +23,9 @@ struct ChatItem: Equatable {
         unread = max(0, d["unread"] as? Int ?? 0)
         color = d["color"] as? String ?? ""
         img = d["img"] as? String ?? ""
+        fold = String((d["fold"] as? String ?? "").prefix(80))
+        fname = String((d["fname"] as? String ?? "").prefix(120))
+        fopen = d["fopen"] as? Bool ?? false
     }
 }
 
@@ -187,6 +191,7 @@ final class Shell: UIViewController {
         rail = Rail()
         super.init(nibName: nil, bundle: nil)
         rail.tap = { [weak self] url in self?.picked(url) }
+        rail.fold = { [weak self] id in self?.chat.fold(id) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -287,30 +292,143 @@ final class Rail: UIView {
     }
 
     func show(_ list: [ChatItem]) {
-        if list.map({ $0.url }) != shown.map({ $0.url }) {
+        // what the column is made of: a chat, a closed folder, or an open folder's head and its chats (#5270)
+        let shape = list.map { "\($0.url) \($0.fold) \($0.fopen)" }
+        if shape != shownShape {
             stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for c in list { stack.addArrangedSubview(Dot(c.url) { [weak self] u in self?.tap?(u) }) }
+            dots = [:]; folders = [:]
+            var i = 0
+            while i < list.count {
+                let c = list[i]
+                guard !c.fold.isEmpty else { stack.addArrangedSubview(dot(c.url)); i += 1; continue }
+                var j = i
+                while j < list.count && list[j].fold == c.fold { j += 1 }
+                let id = c.fold
+                if c.fopen {
+                    let head = UIButton(type: .system)
+                    head.setImage(UIImage(systemName: "folder", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
+                    head.tintColor = .secondaryLabel
+                    head.accessibilityLabel = c.fname
+                    head.addAction(UIAction { [weak self] _ in self?.fold?(id) }, for: .touchUpInside)
+                    let g = Group(head: head, dots: (i..<j).map { dot(list[$0].url) })
+                    stack.addArrangedSubview(g)
+                } else {
+                    let f = Folder(id) { [weak self] id in self?.fold?(id) }
+                    folders[id] = f
+                    stack.addArrangedSubview(f)
+                }
+                i = j
+            }
         }
-        for (v, c) in zip(stack.arrangedSubviews, list) {
-            guard let d = v as? Dot else { continue }
+        for c in list {
+            guard let d = dots[c.url] else { continue }
             let was = shown.first(where: { $0.url == c.url })
-            if was == nil || was?.img != c.img || was?.color != c.color || was?.running != c.running || was?.title != c.title {
+            if shape != shownShape || was?.img != c.img || was?.color != c.color || was?.running != c.running || was?.title != c.title {
                 d.setImage(Rail.icon(c, side: Rail.side), for: .normal)
                 d.accessibilityLabel = c.title
             }
             d.here = c.here
             d.count = c.here ? 0 : c.unread
         }
+        for (id, f) in folders {
+            let cs = list.filter { $0.fold == id }
+            f.show(cs)
+        }
         let first = shown.isEmpty
         shown = list
-        // the chat shown in sight, once the column has its size
-        if let i = list.firstIndex(where: { $0.here }), first || !scroll.bounds.contains(stack.arrangedSubviews[i].frame) {
+        shownShape = shape
+        // the chat shown in sight (or its closed folder), once the column has its size
+        if let h = list.first(where: { $0.here }), let v: UIView = dots[h.url] ?? folders[h.fold] {
             DispatchQueue.main.async { [weak self] in
-                guard let self, i < self.stack.arrangedSubviews.count else { return }
+                guard let self, v.window != nil else { return }
                 self.layoutIfNeeded()
-                self.scroll.scrollRectToVisible(self.stack.arrangedSubviews[i].frame.insetBy(dx: 0, dy: -12), animated: !first)
+                let r = v.convert(v.bounds, to: self.scroll)
+                if first || !self.scroll.bounds.contains(r) { self.scroll.scrollRectToVisible(r.insetBy(dx: 0, dy: -12), animated: !first) }
             }
         }
+    }
+    var fold: ((String) -> Void)?
+    private var dots: [String: Dot] = [:]
+    private var folders: [String: Folder] = [:]
+    private var shownShape: [String] = []
+
+    private func dot(_ url: String) -> Dot {
+        let d = Dot(url) { [weak self] u in self?.tap?(u) }
+        dots[url] = d
+        return d
+    }
+
+    /// an open folder: its head (a tap closes it) and its chats one under another, on a rounded strip
+    final class Group: UIView {
+        private let head: UIButton, dots: [UIView]
+        init(head: UIButton, dots: [UIView]) {
+            self.head = head; self.dots = dots
+            super.init(frame: .zero)
+            backgroundColor = UIColor.gray.withAlphaComponent(0.16)
+            layer.cornerRadius = 20
+            addSubview(head)
+            for d in dots { d.translatesAutoresizingMaskIntoConstraints = true; d.removeConstraints(d.constraints); addSubview(d) }
+            translatesAutoresizingMaskIntoConstraints = false
+            let s = intrinsicContentSize
+            NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: s.width), heightAnchor.constraint(equalToConstant: s.height)])
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override var intrinsicContentSize: CGSize { CGSize(width: Rail.side + 10, height: 36 + CGFloat(dots.count) * (Rail.side + 10)) }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let x = (bounds.width - Rail.side) / 2
+            head.frame = CGRect(x: x, y: 2, width: Rail.side, height: 34)
+            for (k, d) in dots.enumerated() { d.frame = CGRect(x: x, y: 36 + CGFloat(k) * (Rail.side + 10), width: Rail.side, height: Rail.side) }
+        }
+    }
+
+    /// a closed folder: a rounded square with its first four chats small in it, their unread counts together, a ring when the chat
+    /// shown is in it; a tap opens it
+    final class Folder: UIButton {
+        let id: String
+        private let ring = CAShapeLayer()
+        private let badge = UILabel()
+
+        init(_ id: String, tap: @escaping (String) -> Void) {
+            self.id = id
+            super.init(frame: .zero)
+            translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: Rail.side), heightAnchor.constraint(equalToConstant: Rail.side)])
+            ring.fillColor = nil; ring.lineWidth = 2; ring.isHidden = true; ring.strokeColor = UIColor.tintColor.cgColor
+            layer.addSublayer(ring)
+            badge.font = .systemFont(ofSize: 12, weight: .semibold); badge.textColor = .white; badge.textAlignment = .center
+            badge.backgroundColor = UIColor(red: 0.9, green: 0.25, blue: 0.23, alpha: 1)
+            badge.layer.masksToBounds = true; badge.layer.cornerRadius = 10; badge.isHidden = true
+            addSubview(badge)
+            addAction(UIAction { [unowned self] _ in tap(self.id) }, for: .touchUpInside)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        func show(_ cs: [ChatItem]) {
+            accessibilityLabel = cs.first?.fname
+            let side = Rail.side, mini: CGFloat = 16, gap: CGFloat = 3
+            setImage(UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                UIColor.gray.withAlphaComponent(0.24).setFill()
+                UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 15).fill()
+                let o = (side - 2 * mini - gap) / 2
+                for (k, c) in cs.prefix(4).enumerated() {
+                    Rail.icon(c, side: mini).draw(in: CGRect(x: o + CGFloat(k % 2) * (mini + gap), y: o + CGFloat(k / 2) * (mini + gap), width: mini, height: mini))
+                }
+            }.withRenderingMode(.alwaysOriginal), for: .normal)
+            ring.isHidden = !cs.contains(where: { $0.here })
+            let n = cs.filter { !$0.here }.reduce(0) { $0 + $1.unread }
+            badge.isHidden = n == 0
+            badge.text = n > 99 ? "99+" : String(n)
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            ring.path = UIBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: -4), cornerRadius: 19).cgPath
+            let w = max(20, (badge.text as NSString? ?? "").size(withAttributes: [.font: badge.font!]).width + 10)
+            badge.frame = CGRect(x: bounds.maxX - w + 5, y: -5, width: w, height: 20)
+        }
+        override func tintColorDidChange() { super.tintColorDidChange(); ring.strokeColor = tintColor.cgColor }
     }
 
     /// one chat's circle

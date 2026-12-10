@@ -130,6 +130,13 @@ final class Chat: NSObject, ObservableObject {
         web.configuration.userContentController.addUserScript(WKUserScript(source: "window.__acNativeChats = 1;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
+    /// a folder of the rail opened or closed: the page keeps that in the rail's order, shared with the web (#5270)
+    func fold(_ id: String) {
+        guard Chat.isWeb(web.url) else { return }
+        trace("fold \(id)")
+        web.evaluateJavaScript("window.__acFold && window.__acFold(\(Chat.js(id)))")
+    }
+
     /// a chat of the list tapped: the page goes there, as by its own rail
     func go(_ url: String) {
         guard let u = URL(string: url), Chat.isWeb(u), ofChat(u.host) || chats.contains(where: { $0.url == url }) else { return }
