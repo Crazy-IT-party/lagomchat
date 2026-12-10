@@ -1252,13 +1252,17 @@ def shell_run(raw: str, task: str, allowed: bool) -> None:
 def main() -> None:
     a = sys.argv[1:]
     if a and a[0] == "help":                         # the full rules of the chat (the repo's rules file keeps only the core)
+        # on stdout with exit 0: SystemExit(text) put them on stderr with exit 1, so an agent's tool showed the rules as an error,
+        # cut short (the release audit, 2026-12-10)
         rules = Path(__file__).resolve().with_name("RULES.md")
         if rules.exists():
-            raise SystemExit(rules.read_text())
+            print(rules.read_text())
+            return
         try:                                         # the command alone (downloaded from <chat>/join): the chat has the rules
             import urllib.request
             with urllib.request.urlopen(URL.replace("ws", "http", 1) + "/join/rules", timeout=20) as r:
-                raise SystemExit(r.read().decode("utf8"))
+                print(r.read().decode("utf8"))
+            return
         except OSError as e:
             raise SystemExit(f"RULES.md is not beside agentchat.py, and the chat did not give them: {e}")
     if not a or a[0] in ("-h", "--help"):
