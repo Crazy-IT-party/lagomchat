@@ -2,7 +2,8 @@
 // The app's own part is small: the start page where the chat's address is entered (the Mac app's, desktop/dist/index.html),
 // the address remembered, the count of unread messages on the icon, the page's notices as notifications, the camera and the
 // microphone given to the chat's page, links to other windows opened in the browser, downloads handed to the share sheet.
-// Nothing but the title comes from the page to the app: "(3) Name" is the badge, " [notify]{...}" after it is a notice.
+// From the page to the app come only the title - "(3) Name" is the badge, " [notify]{...}" after it is a notice - and, from the
+// chat's own site, its list of chats (the handler lagomChats, Panes.swift).
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -53,7 +54,7 @@ final class Chat: NSObject, ObservableObject {
     private var lastBadge = 0
     private var typed = false
     private var saved: [ObjectIdentifier: URL] = [:]   // downloads on their way to the share sheet, each by its own
-    /// the app shows the list of chats itself (#5227): an iPad from the start, an iPhone once it has a hinge (the Duo)
+    /// the app shows the list of chats itself (the owner, #5227): an iPad from the start, an iPhone once it has a hinge (the Duo)
     private(set) var native = false
     private var chats: [ChatItem] = []              // the list as the page sent it last
     lazy var panes = Panes(chat: self)
@@ -100,7 +101,7 @@ final class Chat: NSObject, ObservableObject {
         open()
     }
 
-    // MARK: the list of chats and the hinge (#5227)
+    // MARK: the list of chats and the hinge (the owner, #5227)
 
     /// the page's list of chats: kept, and shown where the app shows it itself
     func message(_ m: WKScriptMessage) {
@@ -108,10 +109,6 @@ final class Chat: NSObject, ObservableObject {
               let a = m.body as? [[String: Any]] else { return }
         chats = a.prefix(200).compactMap(ChatItem.init)
         trace("chats \(chats.count)")
-        tabsShow()
-    }
-
-    private func tabsShow() {
         shell.show(chats)
     }
 
@@ -120,7 +117,7 @@ final class Chat: NSObject, ObservableObject {
         guard !native else { return }
         nativeOn()
         web.evaluateJavaScript("window.__acNativeChats = 1; document.documentElement.classList.add('nativechats')")
-        tabsShow()
+        shell.show(chats)
     }
 
     private func nativeOn() {
@@ -132,7 +129,7 @@ final class Chat: NSObject, ObservableObject {
 
     /// a folder of the rail opened or closed: the page keeps that in the rail's order, shared with the web (#5270)
     func fold(_ id: String) {
-        guard Chat.isWeb(web.url) else { return }
+        guard onChat else { return }
         trace("fold \(id)")
         web.evaluateJavaScript("window.__acFold && window.__acFold(\(Chat.js(id)))")
     }
@@ -141,9 +138,13 @@ final class Chat: NSObject, ObservableObject {
     func go(_ url: String) {
         guard let u = URL(string: url), Chat.isWeb(u), ofChat(u.host) || chats.contains(where: { $0.url == url }) else { return }
         trace("go \(url)")
-        if Chat.isWeb(web.url) { web.evaluateJavaScript("window.__acGo ? window.__acGo(\(Chat.js(url))) : (location.href = \(Chat.js(url)))") }
+        if onChat { web.evaluateJavaScript("window.__acGo ? window.__acGo(\(Chat.js(url))) : (location.href = \(Chat.js(url)))") }
         else { web.load(URLRequest(url: u)) }
     }
+
+    /// the main view shows a page of the chat's own site: only such a page is told what the app's rail does (the release
+    /// audit, 2026-12-10: a page of another site the view went to got the address of the chat tapped)
+    var onChat: Bool { Chat.isWeb(web.url) && ofChat(web.url?.host) }
 
     static func js(_ s: String) -> String {       // a string as a JavaScript literal
         let d = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)

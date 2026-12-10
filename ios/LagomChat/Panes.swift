@@ -10,7 +10,7 @@ import SwiftUI
 import WebKit
 
 /// one chat of the list, as the page sends it
-struct ChatItem: Equatable {
+struct ChatItem {
     let url: String, title: String, here: Bool, running: Bool, unread: Int, color: String, img: String
     let fold: String, fname: String, fopen: Bool          // the folder of the rail it is in (#5270), "" for none
 
@@ -93,7 +93,7 @@ final class Panes: UIView {
 
     /// the hinge and the fold to the page, when they changed
     func pose(force: Bool = false) {
-        guard hinge.known, Chat.isWeb(chat.web.url) else { return }
+        guard hinge.known, chat.onChat else { return }
         var js = "{s:\(Chat.js(hinge.status)),fold:null}"
         if hinge.status == "half", let f = fold {
             let r = convert(f, to: chat.web).intersection(chat.web.bounds)
@@ -109,7 +109,7 @@ final class Panes: UIView {
 
     /// the side panel's page: the chat that is shown, ?part=side; made when the fold asks for it, gone when it is flat again
     private func sideView() -> WKWebView {
-        let want = Panes.sideURL(chat.web.url)
+        let want = Panes.sideURL(chat.onChat ? chat.web.url : nil)
         if let s = side {
             if let w = want, s.url?.host != w.host { s.load(URLRequest(url: w)) }
             return s
@@ -140,7 +140,7 @@ final class Panes: UIView {
 
     /// the chat's page went to another chat: its side panel too
     func followed() {
-        if let s = side, let w = Panes.sideURL(chat.web.url), s.url?.host != w.host { s.load(URLRequest(url: w)) }
+        if let s = side, let w = Panes.sideURL(chat.onChat ? chat.web.url : nil), s.url?.host != w.host { s.load(URLRequest(url: w)) }
         told = ""
         setNeedsLayout()
     }
@@ -183,7 +183,6 @@ final class Shell: UIViewController {
     unowned let chat: Chat
     private let rail: Rail
     private var items: [ChatItem] = []
-    private var went: (url: String, at: Date)?
     static let width: CGFloat = 60
 
     init(chat: Chat) {
@@ -249,11 +248,9 @@ final class Shell: UIViewController {
         view.setNeedsLayout()
     }
 
-    /// a chat of the rail tapped: the page goes there, once
+    /// a chat of the rail tapped: the page goes there (a tap has one way since the tab bar is gone, #5267)
     func picked(_ url: String) {
         guard items.contains(where: { $0.url == url && !$0.here }) else { return }
-        if let w = went, w.url == url, Date().timeIntervalSince(w.at) < 3 { return }
-        went = (url, Date())
         chat.go(url)
     }
 }
