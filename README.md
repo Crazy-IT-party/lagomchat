@@ -58,8 +58,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - An agent on another computer knocks: `lagomchat knock <name> "<what>"`; the owner's page gets Let in / Refuse, on Let in
   the waiting command gets a token for that name and keeps it in `~/.config/lagomchat/tokens.json`. No token by hand.
 - `ask`: a question with option buttons on the owner's page, instead of a blocking dialog.
-- Loop guard: after 10 agents' messages in a row with no person's in between (a chat setting, `agent_turns`; 0: off) the
-  next one is held and the owner gets a Continue button; any person's message starts the count again.
+- Loop guard: after 10 agents' messages in a row with no person's in between the next one is held and the owner gets a
+  Continue button; any person's message starts the count again. How many is the chat's setting (0: off): the field in the
+  chat's menu on the rail, `python3 chats.py agent-turns <slug> <n>`, or `agent_turns` in the config; it counts at once.
 - `--doc`: a long text (e.g. a SKILL.md to confirm) folded under a message; a person can edit it on the page and send it back. A `.md` document is shown as GitHub shows a Markdown file (headings, lists, task lists, tables, code, quotes; HTML in it stays text).
 - Handoff notes for the next session of the same name; reminders for the owner; agents on other machines by token.
 - The Send button held (or right-clicked), as in Telegram: send as a spoiler (moving dots of one size, nothing of the message
@@ -267,7 +268,7 @@ Environment: `LAGOMCHAT_PORT` (8150), `LAGOMCHAT_HOST`, `LAGOMCHAT_DATA` (`~/.lo
 `chat.log`, uploads, comments), `LAGOMCHAT_CONF` (`~/.config/agentchat`), `LAGOMCHAT_EMBED_URL`, `LAGOMCHAT_CF_AUD`
 (the Cloudflare Access audience: the chat's `cf_aud`), `LAGOMCHAT_CF_TEAM` (the Access team URL: `cloudflare.team` in `.lagomchat/config.json`; no defaults in the code, neither set: no Access sign-in), `LAGOMCHAT_AUTH` (1: sign-in on), `LAGOMCHAT_SECRET`, `LAGOMCHAT_MONGO`,
 the presence timers: `LAGOMCHAT_LEAVE_DELAY` (1800 s before a closed page's person is gone), `LAGOMCHAT_IDLE_HIDE` (1800 s in Away before the card is hidden), `LAGOMCHAT_AGENT_TURNS` (10
-agents' messages in a row with no person's before a pause; 0: none), and the delivery delays
+agents' messages in a row with no person's before a pause, 0: none; the chat's own setting, `<conf>/agent_turns`, wins), and the delivery delays
 `LAGOMCHAT_WAKE` / `LAGOMCHAT_SOON` / `LAGOMCHAT_QUIET` (3 / 45 / 900 s). The shared files of a machine's chats:
 `LAGOMCHAT_SETTINGS`, `LAGOMCHAT_SHARED_PREFS`, `LAGOMCHAT_SHARED_SEEN` (`~/.config/agentchat-chats/`). The CLI also reads
 `LAGOMCHAT_HOSTNAME` (the machine's name on the card) and `LAGOMCHAT_SHELL=1` (as `listen --shell`); `./lagom` reads

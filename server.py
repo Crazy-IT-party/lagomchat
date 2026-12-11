@@ -87,7 +87,8 @@ PIN_KINDS = ("msg", "hello", "bye", "gone", "rename", "remind", "pjoin", "pleft"
 PEOPLE_KINDS = ("pjoin", "pleft", "kstati", "remind")      # a person came / went, a reminder (kstati: the facts of old logs, not shown): lines of the log for the page only
 PEOPLE_LEAVE_DELAY = float(os.environ.get("LAGOMCHAT_LEAVE_DELAY", "1800"))   # gone for 30 min before they count as left: a look in and out changes nothing (the owner, #2090)
 # agents talking among themselves: after this many of their messages in a row with no person's in between, the next one
-# is held and the owner gets a Continue button; any person's message starts the count again; 0: no limit (the owner, #2285)
+# is held and the owner gets a Continue button; any person's message starts the count again; 0: no limit (the owner, #2285).
+# The chat's menu sets it (#5384): <conf>/agent_turns, read again when it changes (agent_turns()); no file: this default
 AGENT_TURNS = max(0, int(os.environ.get("LAGOMCHAT_AGENT_TURNS", "10") or 0))
 AGENT_PROGRAMS = ("claude", "codex", "cursor", "pi")             # what the chat's own agent may run (autoagent.py PROGRAMS, #4150)
 OWN_HELLO = "the chat's own agent: here while people are"   # its hello (autoagent.py has the same): how its lines from before #4076 are known
@@ -2286,7 +2287,8 @@ async def op(q: dict, ws) -> dict:
         if rep and not to and rep["agent"] != a["name"]:
             to = [rep["agent"]]                              # an answer goes to the author of what it answers
         to, every = chat.with_all(a, text, to)
-        if AGENT_TURNS and USER["name"] not in to and chat.agent_run >= AGENT_TURNS:
+        turns = agent_turns()
+        if turns and USER["name"] not in to and chat.agent_run >= turns:
             if not chat.agent_paused:                    # once per pause: the owner's page gets the question
                 chat.agent_paused = True
                 await chat.post("msg", a, f"The agents wrote {chat.agent_run} messages in a row with nobody else; "
@@ -4963,7 +4965,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
 
 
 async def api_chats(req: web.Request) -> web.Response:
-    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types|tg|tg_set|tg_unset|tg_dialogs,
+    """the chats on this Mac (chats.py, the owner, 2026-11-07): GET the list for the sidebar; POST {op: create|stop|start|delete|icon|features|agent_types|agent_turns|tg|tg_set|tg_unset|tg_dialogs,
     title, slug} - the owner only, from this host's own page"""
     v = await need_viewer(req)
     if v["role"] != "owner":
@@ -5006,6 +5008,12 @@ async def api_chats(req: web.Request) -> web.Response:
         elif op == "agent_types" and slug:                # the kinds of agent whose hello the chat takes (the owner, #4721)
             on = q.get("on") if isinstance(q.get("on"), list) else []
             args = ["agent-types", slug, "--on", ",".join(x for x in AGENT_TYPES if x in on) or "claude"]
+        elif op == "agent_turns" and slug:                # agents' messages in a row before a pause, 0: no limit (the owner, #5384)
+            try:
+                n = int(q.get("n"))
+            except (TypeError, ValueError):
+                return web.json_response({"ok": False, "error": "a whole number, 0: no limit"})
+            args = ["agent-turns", slug, str(max(0, min(1000, n)))]
         elif op == "tg" and slug:                         # the chat's sync with Telegram paused / resumed (the owner #4931)
             args = ["tg", slug, "--on" if q.get("on") else "--off"]
         elif op == "tg_set" and slug and re.fullmatch(r"-?\d{1,20}", str(q.get("peer") or "")):   # set up from the menu (#4939)
@@ -7892,6 +7900,23 @@ def agent_types_on() -> frozenset:
     except OSError:
         _ATY["m"], _ATY["on"] = None, frozenset({"claude"})
     return _ATY["on"]
+
+
+# agents' messages in a row before a pause (#2285), set in the chat's menu (#5384): <conf>/agent_turns, written by chats.py
+# agent-turns; no file (or not a number): AGENT_TURNS. Read again when the file changes
+_ATN: dict = {"m": None, "n": None}
+
+
+def agent_turns() -> int:
+    f = auth.CONF / "agent_turns"
+    try:
+        m = f.stat().st_mtime_ns
+        if m != _ATN["m"]:
+            t = f.read_text().strip()
+            _ATN["m"], _ATN["n"] = m, max(0, int(t)) if t.isdigit() else None
+    except OSError:
+        _ATN["m"], _ATN["n"] = None, None
+    return AGENT_TURNS if _ATN["n"] is None else _ATN["n"]
 
 
 def agent_kind(program) -> str:

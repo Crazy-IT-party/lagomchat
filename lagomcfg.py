@@ -63,9 +63,12 @@ CONF_FILES = {
     # the kinds of agent whose hello the chat takes, by what each says it runs in (the owner, #4721, #4725): claude / codex /
     # cursor / pi / other, one a line; none: Claude Code alone
     "agent_types": ("agent_types", "lines"),
+    # agents' messages in a row with no person's before the next one is held for the owner (#2285, #5384): a number, 0 = no
+    # limit; the default (10) is no file, and then the server's LAGOMCHAT_AGENT_TURNS
+    "agent_turns": ("agent_turns", "number"),
 }
 # the files the server reads again by itself when they change: a change of them needs no restart of the chat
-LIVE_FILES = {"features_off", "repos", "agent_types"}
+LIVE_FILES = {"features_off", "repos", "agent_types", "agent_turns"}
 AGENT_TYPES = ("claude", "codex", "cursor", "pi", "other")   # what an agent's hello may be allowed as (server.py agent_kind)
 FEATURES = ("surveys", "events", "parcels", "flights")  # the side panel's widgets a chat may do without (the owner, #4098); events: the calendar stays (#4165)
 # a new chat starts with them all off, the owner's page says where to turn them on (the owner, #4630); a chat of the config with
@@ -73,8 +76,7 @@ FEATURES = ("surveys", "events", "parcels", "flights")  # the side panel's widge
 NEW_CHAT = {"features_off": list(FEATURES)}
 # a chat's settings given to its server in the environment
 ENV = {"cf_aud": "LAGOMCHAT_CF_AUD", "embed_url": "LAGOMCHAT_EMBED_URL", "leave_delay": "LAGOMCHAT_LEAVE_DELAY",
-       "idle_hide": "LAGOMCHAT_IDLE_HIDE",
-       "agent_turns": "LAGOMCHAT_AGENT_TURNS"}
+       "idle_hide": "LAGOMCHAT_IDLE_HIDE"}
 CHAT_DEFAULTS = {"title": "", "host": "", "port": 0, "main": False, "auth": False, "owner_email": "", "reserved_names": [],
                  "score_rival": "", "owner_steam": "", "giphy_token": "", "telegram_token": "",
                  "guests": {"google_domains": [], "google_emails": [], "discord_ids": []},
@@ -132,8 +134,20 @@ def normal(c: dict) -> dict:
         ch["features_off"] = [x for x in FEATURES if x in off]
         at = ch.get("agent_types") if isinstance(ch.get("agent_types"), list) else []
         ch["agent_types"] = [x for x in AGENT_TYPES if x in at]
+        ch["agent_turns"] = turns_norm(ch.get("agent_turns"))
         ch["bind"] = bind_norm(ch.get("bind"))
     return out
+
+
+AGENT_TURNS_MAX = 1000
+
+
+def turns_norm(v) -> int:
+    """agents' messages in a row before a pause: a whole number 0..AGENT_TURNS_MAX (0: no limit); not a number: the default"""
+    try:
+        return max(0, min(AGENT_TURNS_MAX, int(v)))
+    except (TypeError, ValueError):
+        return CHAT_DEFAULTS["agent_turns"]
 
 
 # where a chat of this machine only listens (the owner, #4429): 127.0.0.1 alone by default; or also one address of the machine
@@ -361,6 +375,9 @@ def apply(c: dict) -> list[str]:
                 ch_changed |= _write(conf / f, json.dumps(v or {}, ensure_ascii=False, indent=1) + "\n")
             elif kind == "lines":
                 w = _write(conf / f, "".join(f"{x}\n" for x in v or [])) if v else _rm(conf / f)
+                ch_changed |= w and key not in LIVE_FILES
+            elif kind == "number":                         # 0 is a value too; the default is no file
+                w = _write(conf / f, f"{v}\n") if v != CHAT_DEFAULTS.get(key) else _rm(conf / f)
                 ch_changed |= w and key not in LIVE_FILES
             else:
                 ch_changed |= _write(conf / f, f"{v}\n", 0o600 if f.endswith(".token") else None) if v else _rm(conf / f)

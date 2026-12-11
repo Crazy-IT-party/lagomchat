@@ -16,6 +16,8 @@
     chats.py agent-types <slug> [--on <claude,codex,cursor,pi,other>]
                                           the kinds of agent whose hello the chat takes, by what each says it runs in (none:
                                           Claude Code alone); alone: which they are
+    chats.py agent-turns <slug> [<n>]     how many agents' messages in a row with no person's before the next one waits for the
+                                          owner's Continue (0: no limit; default 10); alone: how many
     chats.py tg <slug> --on | --off       the chat's sync with Telegram resumed / paused
     chats.py tg <slug> --set <Telegram id> [--all] [--title=<its name>] | --unset
                                           the chat synced with that Telegram chat (--all: everybody's messages go there, not
@@ -123,7 +125,7 @@ def listing(reg: dict) -> list[dict]:
     tgl = tg_login()                                  # the install's, read once, not once a chat
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "tg": tg_state(c), "tgt": tg_title(c), "tgl": tgl} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "turns": c.get("agent_turns", 10), "tg": tg_state(c), "tgt": tg_title(c), "tgl": tgl} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -410,6 +412,20 @@ def agent_types(slug: str, on: str | None) -> dict:
     return {"slug": slug, "types": c.get("agent_types") or ["claude"]}
 
 
+def agent_turns(slug: str, n: str | None) -> dict:
+    """agents' messages in a row with no person's before the next one is held for the owner (#2285, #5384); 0: no limit"""
+    reg = load()
+    c = reg.get(slug)
+    if not c:
+        raise Fail(f"no chat {slug!r}")
+    if n is not None:
+        if not re.fullmatch(r"\d{1,4}", n.strip()) or int(n) > lagomcfg.AGENT_TURNS_MAX:
+            raise Fail(f"agent-turns: a whole number 0..{lagomcfg.AGENT_TURNS_MAX} (0: no limit), not {n!r}")
+        c["agent_turns"] = int(n)
+        save(reg)
+    return {"slug": slug, "turns": c.get("agent_turns", 10)}
+
+
 def tg_state(c: dict) -> str:
     """the chat's sync with Telegram (tgsync.py): "on", "paused", or "" - not set up"""
     try:
@@ -496,6 +512,8 @@ def main() -> None:
             r = features(a[0], a[a.index("--off") + 1] if "--off" in a and a.index("--off") + 1 < len(a) else None)
         elif cmd == "agent-types" and a:
             r = agent_types(a[0], a[a.index("--on") + 1] if "--on" in a and a.index("--on") + 1 < len(a) else None)
+        elif cmd == "agent-turns" and a:
+            r = agent_turns(a[0], a[1] if len(a) > 1 else None)
         elif cmd == "tg" and len(a) > 1 and a[1] in ("--on", "--off", "--unset"):
             r = tg(a[0], None if a[1] == "--unset" else a[1] == "--on")
         elif cmd == "tg" and len(a) > 2 and a[1] == "--set" and re.fullmatch(r"-?\d{1,20}", a[2]):
