@@ -9342,6 +9342,7 @@ async def tgsync_loop() -> None:
             elif not isinstance(x, TimeoutError):
                 with contextlib.suppress(Exception):
                     await cl.disconnect()
+                cl, key = None, None                      # a new client next time: the old one would still send what it had queued
         if why == "off" and cl and cl.is_connected():     # paused from the rail or taken away (#4931): no open line to Telegram
             with contextlib.suppress(Exception):
                 await cl.disconnect()

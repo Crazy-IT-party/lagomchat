@@ -40,6 +40,7 @@ EVERY = 300                  # s between two looks, when tg_sync.json does not s
 FIRST = 200                  # a chat never imported before: this many of its last messages
 BATCH = 3000                 # at most this many messages in one look; the rest come at the next
 RECHECK = 50                 # the last this many messages looked at again every time: edits and reactions made since (#4756)
+CONNECT_MAX = 90             # s for a connection to Telegram to be made, its own tries included
 TEXT_MAX = 4096              # Telegram's longest message; a longer one goes in parts
 CAPTION = 1024               # ... and the longest text under a file
 FILE_MAX = 200 * 2 ** 20     # a file over this is left in Telegram ("not in the export"), as Telegram Desktop does by default
@@ -83,8 +84,31 @@ def conf(conf_dir: Path) -> dict | None:
 def client(api: dict, ses: str):
     from telethon import TelegramClient
     from telethon.sessions import StringSession
+
+    class Client(TelegramClient):
+        """a request never outlives its connection (the owner #5498): one made while Telethon was reconnecting was left without
+        an answer when it gave up, and the sync waited for it till the chat's restart"""
+
+        async def connect(self):
+            try:
+                await asyncio.wait_for(super().connect(), CONNECT_MAX)
+            except asyncio.TimeoutError:
+                raise ConnectionError(f"no answer from Telegram in {CONNECT_MAX} s") from None
+
+        async def _call(self, sender, *a, **k):
+            job = asyncio.ensure_future(super()._call(sender, *a, **k))
+            try:
+                await asyncio.wait({job, sender._disconnected}, return_when=asyncio.FIRST_COMPLETED)
+                if not job.done():                            # what was on its way gets its own error a moment later
+                    await asyncio.wait({job}, timeout=1)
+                if job.done() and not job.cancelled():
+                    return job.result()
+                raise ConnectionError("the connection to Telegram is gone")
+            finally:
+                job.cancel()
+
     # updates on: with receive_updates=False Telegram sends none at all and watch() never fires - every look waited for `every`
-    return TelegramClient(StringSession(ses), api["api_id"], api["api_hash"], device_model="LagomChat sync")
+    return Client(StringSession(ses), api["api_id"], api["api_hash"], device_model="LagomChat sync")
 
 
 def _name(ent) -> str:
