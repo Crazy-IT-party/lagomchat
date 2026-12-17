@@ -4375,6 +4375,16 @@ def _og_parse(page: str, base: str) -> dict:
 
 
 GH_REPO = "Crazy-IT-party/lagomchat"
+
+
+def repo_dir() -> str:
+    """The folder this server runs from, as a shell takes it (`~/projects/agentchat`): for the commands the owner's page shows (#5538)."""
+    try:
+        return "~/" + shlex.quote(str(HERE.relative_to(Path.home().resolve())))
+    except ValueError:
+        return shlex.quote(str(HERE))
+
+
 _REL_FILE = Path.home() / ".cache" / "lagomchat" / "release.json"      # one for all the chats of the machine
 _REL_LOCK = asyncio.Lock()
 
@@ -6149,7 +6159,7 @@ async def ws_watch(req: web.Request) -> web.WebSocketResponse:
     start = chat.start_for(me)
     evs = [v for v in (chat.view_for(e, start, me["role"]) for e in chat.events[-n:]) if v is not None]
     lo = max(start, evs[0]["id"] if evs else start)
-    await ws.send_str(json.dumps({"type": "init", "seen": _seen_here(req, me), "peer": me["peer"], "sps": {str(k): {**{x: v[x] for x in ("uri", "pos", "paused")}, "age": round(time.time() - v["at"], 2)} for k, v in chat.sps.items() if time.time() - v["at"] < 6 * 3600}, "me": {k: me[k] for k in ("role", "name", "id", "task", "avatar", "signed", "enforced", "acct_name")},
+    await ws.send_str(json.dumps({"type": "init", "seen": _seen_here(req, me), "peer": me["peer"], "sps": {str(k): {**{x: v[x] for x in ("uri", "pos", "paused")}, "age": round(time.time() - v["at"], 2)} for k, v in chat.sps.items() if time.time() - v["at"] < 6 * 3600}, "me": {k: me[k] for k in ("role", "name", "id", "task", "avatar", "signed", "enforced", "acct_name")}, **({"repo": repo_dir()} if me["role"] == "owner" else {}),
                                   "presence": chat.presence(me["role"] == "owner", me),
                                   "agents": chat.roster(), "known": chat.known_agents(), "allow_all": chat.allow_all, "stt": bool(eleven_key() or stt_conf()), "vt": bool(tts_conf()), "rimgs": _rimgs_out(), "photo": chat.photos.get(me.get("task") or ""), "loops": {str(i): v for i, v in chat.loops.items() if i >= lo}, "events": evs, "v": page_version(), "title": chat.title, "title_tr": chat.title_tr, "aliases": chat.aliases.get(viewer_key(me), {}), "names": chat.dnames, "agent_cols": chat.agent_cols,
                                   "acks": {str(i): v for i, v in chat.acks.items() if i >= lo},
