@@ -490,6 +490,10 @@ Build it from the working copy you run: its menu's Chats and Server runs that co
 either folder makes an app for other machines, with no working copy and no path of the building machine in it). The app shows the page in its window, the page's
 Settings in a window of their own (Cmd+, / Ctrl+,), the page's notifications as the system's own, and the unread count of the
 page's title "(N) ..." as the Dock's or the launcher's badge; nothing but the title comes from the page (the notices ride in it too).
+On the Mac the top bar's buttons - the microphone, the camera, the screen and the computer's sound, the push-to-talk screen, the AI
+tools, the splits, unloading the history, the theme - are the app's menu Chat instead (ticked when on; in a split window, of the
+chat in use), and the page leaves them out of its bar; a mark in the page's title says the menu changed, and the app asks the page
+for the menu's items (data only, cut to size).
 
 The iPhone and iPad app (`ios/`, Swift, the system's web view) is the same thin shell: the Mac app's start page for the chat's
 address, the unread count on the icon, the page's notices as notifications, the camera and the microphone for the chat's

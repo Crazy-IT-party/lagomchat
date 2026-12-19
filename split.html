@@ -71,9 +71,16 @@ function read() {
 const layout = () => { const out = n => n.p ? { u: panes.get(n.p).u } : { d: n.d, f: Math.round(n.f * 1000) / 1000, a: out(n.a), b: out(n.b) }; return JSON.stringify(out(tree)); };
 function save() {
   history.replaceState(null, '', location.pathname + '#' + encodeURIComponent(layout()));
-  const ts = [...panes.values()].map(p => p.t).filter(Boolean);
-  document.title = ts.length ? ts.join(' | ') : 'LagomChat';
+  titleSet();
 }
+// the title: the panes' chats; in the Mac app also the mark of what its menu Chat holds for the pane in use (the owner, #5608: as
+// a chat's page alone puts it, " [menu]" and a hash; the app asks for the whole by __acMenuJson)
+const menuMark = j => { let h = 5381; for (let i = 0; i < j.length; i++) h = (h * 33 ^ j.charCodeAt(i)) >>> 0; return h.toString(36); };   // index.html has its twin
+function titleSet() {
+  const ts = [...panes.values()].map(p => p.t).filter(Boolean), m = window.__acNativeMenu && panes.get(act)?.m;
+  document.title = (ts.length ? ts.join(' | ') : 'LagomChat') + (m ? ' [menu]' + menuMark(m) : '');
+}
+window.__acMenuJson = () => panes.get(act)?.m || '';
 function pane(u) {
   const id = ++seq, el = document.createElement('div'), fr = document.createElement('iframe');
   el.className = 'pane'; el.dataset.p = id;
@@ -140,6 +147,7 @@ function place() {
   go(tree, 0, 0, 100, 100);
   box.querySelectorAll('.bar').forEach(b => { if (!used.has(b)) b.remove(); });
   panes.forEach((p, id) => p.el.classList.toggle('act', id === act && panes.size > 1));
+  titleSet();
 }
 // the node of a pane and its parent split
 function find(id, n = tree, up = null) { if (n.p === id) return { n, up }; if (n.p) return null; return find(id, n.a, n) || find(id, n.b, n); }
@@ -168,6 +176,7 @@ addEventListener('message', e => {
   const hit = byWin(e.source), d = e.data; if (!hit || !d || typeof d !== 'object') return;
   const [id, p] = hit;
   p.at = performance.now(); p.el.querySelector('.need')?.remove();   // its page runs: the chat is open
+  if (window.__acNativeMenu && (d.lc === 'here' || d.lc === 'bar')) e.source.postMessage({ lc: 'menu-on' }, e.origin);   // its buttons go to the app's menu
   if (d.lc === 'here') { const u = ok(d.u); if (u) p.u = u; p.el.classList.toggle('own', !!d.bar);
     if (u && new URL(u).origin !== p.o) { p.o = new URL(u).origin; p.fr.allow = allowFor(p.o); p.fr.src = u; } p.t = String(d.t || '').slice(0, 120); p.el.querySelector('header b').textContent = p.t; save(); }
   else if (d.lc === 'go') { e.source.postMessage({ lc: 'going' }, e.origin); go(id, d.u); }   // the answer: its page need not go by itself
@@ -176,7 +185,10 @@ addEventListener('message', e => {
   else if (d.lc === 'bar') p.el.classList.add('own');
   else if (d.lc === 'one') location.href = p.u;
   else if (d.lc === 'close') close(id);
+  else if (d.lc === 'menu') { p.m = String(d.m || '').slice(0, 20000); titleSet(); }
 });
+// a pick in the app's menu Chat: for the pane in use
+window.__acMenu = id => { const p = panes.get(act); if (p && typeof id === 'string') p.fr.contentWindow.postMessage({ lc: 'menu-do', id }, p.o); };
 // the pane in use: the one whose frame took the focus last
 addEventListener('blur', () => setTimeout(() => { const a = document.activeElement, hit = a && a.tagName === 'IFRAME' && byWin(a.contentWindow); if (hit) { act = hit[0]; place(); } }));
 box.addEventListener('click', e => {

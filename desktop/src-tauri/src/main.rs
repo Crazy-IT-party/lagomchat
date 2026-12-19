@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
 
@@ -92,6 +92,107 @@ fn notify(app: &AppHandle, title: String, body: String) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
+// the top bar's buttons in the menu bar (the owner, #5608: as the iPhone Duo's app has the chats in its own list): a menu Chat
+// that the page fills. Its title ends with " [menu]" and a short mark of what the menu holds now; a new mark, and the app asks the
+// page for the whole (__acMenuJson(): WebKit cuts a title at 1000 characters, the themes alone are near that) - {"t": the menu's
+// name, "m": [items]}, an item {"i": id, "l": label, "c": ticked or not, or none for no tick}, {"l": label, "s": [items]} a
+// submenu, "-" a line - and rebuilds the menu; no mark (the start page, the manager, a page of before) leaves it greyed out. A
+// pick goes back to the page as __acMenu(id). The page gives data only, and it is cut to size
+static PAGE_MENU: Mutex<String> = Mutex::new(String::new());
+static PAGE_TAG: Mutex<String> = Mutex::new(String::new());
+
+fn menu_tag(window: &tauri::WebviewWindow<Wry>, tag: &str) {
+    {
+        let mut last = PAGE_TAG.lock().unwrap();
+        if *last == tag {
+            return;
+        }
+        *last = tag.to_string();
+    }
+    let app = window.app_handle().clone();
+    if tag.is_empty() {
+        return page_menu(&app, "", false);
+    }
+    let _ = window.eval_with_callback("window.__acMenuJson ? window.__acMenuJson() : ''", move |res| {
+        // the result comes as JSON: the page's string in quotes
+        let json = serde_json::from_str::<String>(&res).unwrap_or_default();
+        page_menu(&app, if json.len() <= 20000 { &json } else { "" }, false);
+    });
+}
+
+fn split_menu(title: &str) -> (&str, Option<&str>) {
+    match title.rsplit_once(" [menu]") {
+        Some((base, json)) => (base, Some(json)),
+        None => (title, None),
+    }
+}
+
+// the page's ids are short words of its own: "qMic", "th:dark", "unl:all"
+fn menu_id(v: &serde_json::Value) -> Option<&str> {
+    let id = v.get("i")?.as_str()?;
+    (!id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_' || b == b'-')).then_some(id)
+}
+
+fn menu_label(v: &serde_json::Value) -> String {
+    v.get("l").and_then(|l| l.as_str()).unwrap_or("").chars().take(80).collect()
+}
+
+fn fill_menu(app: &AppHandle, to: &Submenu<Wry>, items: &[serde_json::Value], depth: u8, n: &mut usize) -> tauri::Result<()> {
+    for v in items {
+        *n += 1;
+        if *n > 100 {
+            break;
+        }
+        if v.as_str() == Some("-") {
+            to.append(&PredefinedMenuItem::separator(app)?)?;
+        } else if let (Some(sub), 0) = (v.get("s").and_then(|s| s.as_array()), depth) {
+            let s = Submenu::new(app, menu_label(v), true)?;
+            fill_menu(app, &s, sub, 1, n)?;
+            to.append(&s)?;
+        } else if let Some(id) = menu_id(v) {
+            // the split's keys, as the page has them (it does not see them while they are the menu's)
+            let key = match id {
+                "splVBtn" => Some("CmdOrCtrl+D"),
+                "splHBtn" => Some("CmdOrCtrl+Shift+D"),
+                _ => None,
+            };
+            let (pid, text) = (format!("pg:{id}"), menu_label(v));
+            match v.get("c").and_then(|c| c.as_bool()) {
+                Some(on) => to.append(&CheckMenuItem::with_id(app, pid, text, true, on, key)?)?,
+                None => to.append(&MenuItem::with_id(app, pid, text, true, key)?)?,
+            }
+        }
+    }
+    Ok(())
+}
+
+// again: built anew from the same JSON - after a pick, whose tick macOS turned already: the page says whether it is on
+fn page_menu(app: &AppHandle, json: &str, again: bool) {
+    {
+        let mut last = PAGE_MENU.lock().unwrap();
+        if !again && *last == json {
+            return;
+        }
+        *last = json.to_string();
+    }
+    let Some(sub) = app.menu().and_then(|m| m.get("page")).and_then(|k| k.as_submenu().cloned()) else { return };
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let items = v.get("m").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+    let name: String = v.get("t").and_then(|t| t.as_str()).unwrap_or("").chars().take(30).collect();
+    while let Ok(Some(_)) = sub.remove_at(0) {}
+    let _ = fill_menu(app, &sub, &items, 0, &mut 0);
+    let _ = sub.set_text(if name.is_empty() { "Chat" } else { &name });
+    let _ = sub.set_enabled(!items.is_empty());
+}
+
+fn page_pick(app: &AppHandle, id: &str) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.eval(format!("window.__acMenu && window.__acMenu({})", serde_json::Value::from(id)));
+    }
+    let json = PAGE_MENU.lock().unwrap().clone();
+    page_menu(app, &json, true);
+}
+
 // a window on the chat's page: links that open a new window go to the default browser, a webview has no tabs
 #[cfg(target_os = "macos")]
 const TITLE_TAG: isize = 2322;
@@ -145,7 +246,8 @@ fn page_window(
     if label == "main" {
         builder = builder
             // the page knows it is in the app by this mark (the badge is drawn only here); the start page and the settings window have no use for it
-            .initialization_script(format!("window.__acApp = 1; {ver}"))
+            // __acNativeMenu: the top bar's buttons are in the menu bar (the owner, #5608), the page leaves them out
+            .initialization_script(format!("window.__acApp = 1; window.__acNativeMenu = 1; {ver}"))
             .on_navigation(|u| {
                 note_nav(u);
                 true
@@ -161,6 +263,8 @@ fn page_window(
                 if let Some((t, b)) = notice {
                     notify(window.app_handle(), t, b);
                 }
+                let (title, menu) = split_menu(title);
+                menu_tag(&window, menu.unwrap_or(""));
                 let (count, name) = split_badge(title);
                 let _ = window.set_badge_count(count);
                 if !name.is_empty() {
@@ -403,7 +507,9 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &close,
         ],
     )?;
-    Menu::with_items(app, &[&main, &edit, &window])
+    // the page's own (the owner, #5608): filled by the chat's page, greyed out till then
+    let page = Submenu::with_id(app, "page", "Chat", false)?;
+    Menu::with_items(app, &[&main, &edit, &page, &window])
 }
 
 fn main() {
@@ -419,7 +525,12 @@ fn main() {
                     open_manager(app);
                     Ok(())
                 }
-                _ => Ok(()),
+                id => {
+                    if let Some(id) = id.strip_prefix("pg:") {
+                        page_pick(app, id);
+                    }
+                    Ok(())
+                }
             };
         })
         .setup(|app| {
