@@ -6227,7 +6227,7 @@ function builtPaint() {
     (REL_NEW ? ` <a href="${esc(REL_NEW.url)}" target="_blank" rel="noopener" title="${esc(REL_NEW.body || T('What is new'))}">${esc(T('A new version: {v}', { v: REL_NEW.v }))}</a>` : '');
   b.firstChild.title = BUILT ? T('Version of {t}', { t: builtStr() }) : '';
 }
-function setTitle(t, tr) { if (tr) TITLE_TR = tr; t = TITLE_TR[LANG] || t; TITLE = t; if (CHATS) chatsLoad(); document.title = t; badgePaint(); const h = document.querySelector('header h1'); if (h) { h.textContent = t; h.title = builtTip(t); } }
+function setTitle(t, tr) { if (tr) TITLE_TR = tr; t = TITLE_TR[LANG] || t; TITLE = t; if (chatsLoad.on) chatsLoad(); document.title = t; badgePaint(); const h = document.querySelector('header h1'); if (h) { h.textContent = t; h.title = builtTip(t); } }
 document.querySelector('header h1').title = builtTip(document.title); builtPaint();
 // a new page on the server (a pull, a restart): this one reloads itself, or - something typed or attached - offers to
 let PAGE_V = null;
@@ -6546,6 +6546,18 @@ if (navigator.clearAppBadge) document.addEventListener('visibilitychange', () =>
 // a rail on the left: every chat started by chats.py (agents-chat-start), a click opens it, a right click (or a long press) -
 // open / stop / start / delete; + makes a new one. The owner's only: the server runs chats.py for him alone
 var CHATS = null, chatBusy = {}, CHAT_ICONS = {};
+// the rail at once on a chat's page (the owner, #5655): it waited for the socket's first message and then three requests one after another,
+// so on a slow network the circles and the ring of the chat here came seconds after the page. Now the list this browser had last time on
+// this chat's page is drawn as the page is built (chatsEarly), and the three requests start with the page, side by side (CH_PRE);
+// the chat's first message only decides what of them is used. The chats' list only for one who was the owner here last time, the others
+// would be refused it; a page opened ahead (prerender) asks when it is shown, not with answers from minutes before
+const CH_KEEP = 'ac_rail_keep';
+const chKept = (() => { try { const k = JSON.parse(localStorage.getItem(CH_KEEP) || 'null'); return k && Array.isArray(k.chats) ? k : null; } catch { return null; } })();
+const CH_GET = { rail: ['api/rail', { credentials: 'same-origin', cache: 'no-store' }], chats: ['api/chats', { credentials: 'same-origin' }], icons: ['api/chaticons', { credentials: 'same-origin' }] };
+const CH_PRE = {};
+if (!document.prerendering) for (const k of chKept && chKept.owner ? ['rail', 'chats', 'icons'] : ['rail', 'icons']) CH_PRE[k] = fetch(...CH_GET[k]).catch(() => null);
+const chGet = k => { const p = CH_PRE[k]; delete CH_PRE[k]; return p || fetch(...CH_GET[k]).catch(() => null); };   // the one started with the page, once
+const chJson = async k => { try { const r = await chGet(k); return r && r.ok ? await r.json() : null; } catch { return null; } };
 const chatHue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const chatInit = t => { const w = (t || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w.length > 1 ? w[1][0] : (w[0] || '')[1] || '')).toUpperCase(); };
 // everybody's own list of chats (the owner, #1350): a cookie on the chats' domain (the setup's domains), so every chat's page reads the same one; each chat
@@ -6631,7 +6643,7 @@ function railPush() {                                   // what I changed goes t
 }
 async function railPull() {
   if (RAIL && RAIL.dirty) { if (RAIL.dirty < 6) railPush(); else RAIL.dirty = 0; return; }
-  let r = null; try { const x = await fetch('api/rail', { credentials: 'same-origin', cache: 'no-store' }); r = x.ok ? await x.json() : null; } catch { /* */ }
+  const r = await chJson('rail');
   if (!r || !r.ok) { RAIL = null; return; }                    // not signed in, or a server from before the list was kept there
   if (!r.v) {                                                  // nothing kept yet: what this browser has becomes the list
     RAIL = { v: 0, lay: ckGet(LAY_CK, null), chats: okChats(ckGet(MY_CK, [])) }; if (!Array.isArray(RAIL.lay)) RAIL.lay = null;
@@ -6663,7 +6675,7 @@ async function chatsNew() {
   let fresh = false;
   (CHATS || []).forEach(c => { const x = r[c.url]; if (!x || c.here) { c.unread = 0; return; } if (!seen[c.url]) { seen[c.url] = x.last; fresh = true; c.unread = 0; } else c.unread = x.n; });
   if (fresh) mySeenSave(seen);
-  chatsPaint(); badgePaint();
+  chatsPaint(); badgePaint(); chatsKeep();
 }
 function myChatsHere() {                               // this chat into my list, with its name as it is now
   const v = myChats(), i = v.findIndex(x => x.u === location.origin);
@@ -6672,11 +6684,13 @@ function myChatsHere() {                               // this chat into my list
 }
 async function chatsLoad() {
   // the rail always (the owner, #2436): one not let in yet sees only the chats of this browser, no server lists
+  chatsLoad.on = true;
   const out = !ME.signed && ME.enforced || ME.role === 'pending' || ME.role === 'banned';
   let srv = [];
-  if (out) RAIL = null; else if (!CHDRAG) await railPull();
-  if (ME.role === 'owner' && !out) { try { const r = await (await fetch('api/chats', { credentials: 'same-origin' })).json(); if (r.ok) srv = r.result; } catch { /* the server's list stays out */ } }
-  if (!out) try { const r = await (await fetch('api/chaticons', { credentials: 'same-origin' })).json(); if (r && typeof r === 'object') CHAT_ICONS = r; } catch { /* the monograms stay as they were */ }
+  if (out) RAIL = null;
+  const [, sr, ic] = await Promise.all([!out && !CHDRAG && railPull(), ME.role === 'owner' && !out && chJson('chats'), !out && chJson('icons')]);   // side by side (#5655)
+  if (sr && sr.ok) srv = sr.result;                              // else the server's list stays out
+  if (ic && typeof ic === 'object') CHAT_ICONS = ic;             // else the monograms stay as they were
   srv.forEach(c => { c.icon = c.icon || (CHAT_ICONS[c.url] || {}); });
   applyChatBg();
   myChatsHere();
@@ -6690,7 +6704,18 @@ async function chatsLoad() {
   const old = Object.fromEntries((CHATS || []).map(c => [c.url, c.unread || 0]));
   CHATS = [...srv, ...mine]; CHATS.forEach(c => { c.unread = old[c.url] || 0; });
   { const sig = CHATS.map(c => c.url + ' ' + c.title).join('|'); if (sig !== chatsLoad.sig) { chatsLoad.sig = sig; if (PREFS.all && PREFS.pick) paintAcct(); } }   // the settings list them (#3523)
-  chatsPaint(); chatsNew();
+  chatsLoad.done = true; chatsPaint(); chatsKeep(); chatsNew();
+}
+function chatsKeep() {                                 // what the rail shows, for the next time this chat's page opens (#5655)
+  if (!chatsLoad.done) return;                         // the list drawn ahead and the role before the chat's first message are not kept
+  try { localStorage.setItem(CH_KEEP, JSON.stringify({ owner: ME.role === 'owner', icons: CHAT_ICONS, chats: CHATS.map(({ here, ...c }) => c) })); } catch { /* full: drawn when the server answers, as before */ }
+}
+function chatsEarly() {
+  if (CHATS || !chKept) return;
+  CHAT_ICONS = chKept.icons && typeof chKept.icons === 'object' ? chKept.icons : {};
+  CHATS = chKept.chats.filter(c => c && typeof c.url === 'string' && typeof c.slug === 'string').map(c => ({ ...c, here: c.url === location.origin || (c.alt || []).includes(location.origin) }));
+  if (!CHATS.some(c => c.here)) CHATS.push({ slug: location.hostname, title: document.title || location.hostname, url: location.origin, running: true, mine: true, here: true, icon: {} });
+  applyChatBg(); chatsPaint();
 }
 // the iPhone Duo's outer screen, by the screen's size in either turn of the phone: 466 x 678 (1398 x 2034 px at 3x); or a window of
 // that size on a computer, to see it there (the owner set his Chrome to it and the rail stayed on the left: the screen was the Mac's).
@@ -7218,7 +7243,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'chTitle') { const s = $('#chSlug'); if (s && !s.dataset.own) s.placeholder = chatSlug(e.target.value) || 'book-club'; } else if (e.target.id === 'chSlug') e.target.dataset.own = e.target.value ? '1' : ''; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#chatPop').hidden) chatPopClose(); else if (e.key === 'Enter' && e.target.closest && e.target.closest('#chatPop input')) $('#chatPop [data-cop="create"], #chatPop [data-cop="addmine"]')?.click(); });
-setInterval(() => { if (CHATS && !document.hidden && $('#chatPop').hidden) chatsLoad(); }, 30000);
+setInterval(() => { if (chatsLoad.on && !document.hidden && $('#chatPop').hidden) chatsLoad(); }, 30000);   // not the list drawn ahead (#5655): the first message of the chat starts it
 setInterval(() => { if (CHATS && !document.hidden) chatsNew(); }, 10000);
 
 // the microphone's gain (the owner, #1211): what is sent goes through a gain node when it is not 100%; changed live, no restart.
@@ -12378,6 +12403,7 @@ document.addEventListener('pointerover', e => {
   const c = b && CHATS.find(x => x.slug === b.dataset.chat);
   if (c && !c.here && c.running && c.url) specChat(c.url);
 });
+chatsEarly();
 if (document.prerendering) document.addEventListener('prerenderingchange', () => connect(), { once: true }); else connect();
 </script>
 </body>
