@@ -100,6 +100,8 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   describes each picture once - a sentence in English and Russian, the text on it, a kind, tags.
 - Pictures (paste, upload, camera shot), stickers (incl. Telegram pack import), GIFs, code highlighting; a video sent from
   the page is 100 MB at most (Cloudflare's cap on a request), and an upload a phone's connection cut off is sent again.
+  A picked, pasted or dropped file is shown from the device above the box and goes to the server only on Send; a failed
+  upload puts the draft back.
 - Mermaid diagrams: a ```mermaid block (or an untagged one whose first line opens a diagram) in a message or a .md document
   is drawn as SVG in the theme's colours, with a button that shows its code.
 - An SVG an agent names by its full path is shown as a picture, on white; opened by itself it runs no script and loads

@@ -159,8 +159,9 @@
   .att { flex: 0 0 100%; order: -1; display: flex; gap: 8px; flex-wrap: wrap; }
   .att[hidden] { display: none; }
   .att .th { position: relative; width: 84px; height: 64px; border: 1px solid var(--accent); border-radius: 6px; overflow: hidden; background: rgba(127,127,127,.12); }
-  .att .th img, .att .th video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .att .th img, .att .th video { position: relative; width: 100%; height: 100%; object-fit: cover; display: block; }   /* over the name, which shows when the file cannot be drawn */
   .att .th.up { opacity: .5; }
+  .att .th .fn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 4px; text-align: center; overflow: hidden; word-break: break-all; font: 10px/1.25 "JetBrains Mono", ui-monospace, monospace; color: var(--muted); }   /* a file the browser cannot draw (HEIC, AVI, MKV): its name */
   .att .x { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
   .att .x svg, #rxPal .rxo .x svg, .stk .sti .x svg, .pad .psb .pdel svg { stroke-width: 2.8; }   /* a small cross on a dark disc: a thicker stroke, or it is a hair */
   .att .x:hover { background: #c33; }
@@ -6248,10 +6249,30 @@ async function swapCss() {
     if (m) { document.querySelector('style').textContent = m[1]; render(); paintAgents(); paintPeople(); }
   } catch { keepAndReload(); }
 }
-function keepAndReload() {
+// the files still on the device (#5638) cannot ride in sessionStorage: they wait in the page's IndexedDB over the reload
+function keptFiles(files) {
+  return new Promise(ok => {
+    try {
+      const rq = indexedDB.open('ac_keep', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('f');
+      rq.onerror = () => ok(null);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction('f', 'readwrite'), st = tx.objectStore('f'); let got = null;
+        if (files) st.put(files, 'files'); else { const g = st.get('files'); g.onsuccess = () => { got = g.result || null; }; st.delete('files'); }
+        tx.oncomplete = () => { rq.result.close(); ok(files ? true : got); }; tx.onerror = tx.onabort = () => { rq.result.close(); ok(null); };
+      };
+    } catch { ok(null); }
+  });
+}
+let reloading = false;
+async function keepAndReload() {
+  if (reloading) return; reloading = true;
+  await sendQ;                                           // a message being sent goes out first
+  const files = attached.filter(isLocal).map(a => a.f);
   try {
     writeUrl();
-    sessionStorage.setItem('ac_keep', JSON.stringify({ text: editing ? editing.keep : getText(), attached, reply: replyTo && replyTo.id,
+    if (files.length && !(await keptFiles(files))) throw 0;
+    sessionStorage.setItem('ac_keep', JSON.stringify({ text: editing ? editing.keep : getText(), attached: attached.filter(a => !isLocal(a)), files: files.length, reply: replyTo && replyTo.id,
       open: [...document.querySelectorAll('.ag.open')].map(x => x.dataset.task), at: Date.now() }));
   } catch { /* nothing kept: a plain reload */ }
   location.reload();
@@ -6263,6 +6284,7 @@ function restoreKept() {
   if (!k || Date.now() - k.at > 60000) return;
   if (k.text) setText(k.text, k.text.length);
   for (const pth of k.attached || []) if (!attached.includes(pth)) attached.push(pth);
+  if (k.files) keptFiles().then(fs => { if (fs?.length) { for (const f of fs) attached.push({ f, u: URL.createObjectURL(f) }); rerender(); } });
   if (k.reply) setReply(k.reply);
   for (const t of k.open || []) document.querySelector(`.ag[data-task="${CSS.escape(t)}"]`)?.classList.add('open');
   rerender();
@@ -10680,9 +10702,13 @@ if (window.visualViewport && touch.matches) {
   vv.addEventListener('resize', soon); vv.addEventListener('scroll', soon); addEventListener('scroll', soon, { passive: true }); document.addEventListener('focusin', soon);
   for (const k of ['touchstart', 'touchend', 'touchcancel']) addEventListener(k, e => { fingers = e.touches.length; soon(); }, { passive: true });
 }
-let uploading = 0;
-const attached = [];      // server paths of the pictures waiting to be sent with the message
-// a picture pasted, dropped or picked: sent to the server, its path goes into the message at the caret - that is what the agents read
+// what waits to be sent with the message: a server path (a sticker, a GIF) or a file of the person's device, { f: <File>, u: <its blob: URL> }.
+// A file is shown from the device as it is pasted, dropped or picked, and goes to the server only on Send (the owner, #5638): then its
+// path goes into the message, which is what the agents read. Removed before Send, it never leaves the device
+const attached = [];
+const sending = [];       // the files of the messages being sent now: shown dimmed above the box until their message is out
+const isLocal = a => typeof a !== 'string';
+const dropLocal = a => { if (isLocal(a)) URL.revokeObjectURL(a.u); };
 // a picture or a video (the owner, 2026-11-03, #1426: mp4, mov, avi, mkv, gif; a video of 100 MB at most, Cloudflare's cap on a request (the server takes 200) - the server makes avi / mkv /
 // mov an mp4 every browser plays, which takes a little while)
 const VIDEO_RE = /^video\/(mp4|quicktime|x-msvideo|avi|x-matroska)$|\.(mp4|m4v|mov|avi|mkv)$/i;
@@ -10703,7 +10729,7 @@ async function upPost(f) {
     }
   }
 }
-async function addImages(files) {
+function addImages(files) {
   const ok = [...files].filter(f => isPic(f) || isVid(f) || isDoc(f));
   if (!ok.length) return toast(T('png, jpeg, gif, webp or a video: mp4, mov, avi, mkv'));
   if (!touch.matches) box.focus();
@@ -10711,16 +10737,15 @@ async function addImages(files) {
     if (isDoc(f) && f.size > 50 * 2 ** 20) { toast(T('{name}: a PDF up to 50 MB', { name: f.name })); continue; }
     if (isVid(f) && f.size > 100 * 2 ** 20) { toast(T('{name} is {mb} MB: a video can be up to 100 MB, the limit of Cloudflare, which the chat goes through. Trim it or send it in a lower quality', { name: f.name, mb: Math.round(f.size / 2 ** 20) }), 12000); continue; }
     if (isPic(f) && f.size > 25 * 2 ** 20) { toast(T('{name}: a picture up to 25 MB', { name: f.name })); continue; }
-    uploading++; refresh();
-    try {
-      const r = await upPost(f);
-      if (!r.ok) throw new Error(await r.text() || r.status);
-      const j = await r.json();
-      if (!attached.includes(j.path)) attached.push(j.path);
-      if (!touch.matches) box.focus();
-    } catch (x) { toast(T('upload failed: {e}', { e: x.message })); }
-    finally { uploading--; rerender(); }
+    attached.push({ f, u: URL.createObjectURL(f) });
   }
+  rerender();
+}
+// on Send: the device's files of a message go to the server, one by one; a refusal or a lost network throws
+async function upOne(a) {
+  const r = await upPost(a.f);
+  if (!r.ok) throw new Error(await r.text() || r.status);
+  return (await r.json()).path;
 }
 // a list line as fmtText reads it: spaces, then - * • or 1. 1), then a space (the owner, #760)
 const LI_MARK = /^(\s*)(?:([-*•])|(\d{1,3})[.)])[ \t]+/;
@@ -10792,12 +10817,18 @@ function histStep(d) {
   histAt = i; setText(hist[i].t, hist[i].c); mentionCheck();
 }
 function histReset() { hist.length = 0; hist.push({ t: '', c: 0 }); histAt = 0; }
+function attTh(a, i, busy) {   // one thumbnail above the box: a server path, or a file still on the device
+  const x = busy ? '' : `<button type="button" class="x" data-i="${i}" aria-label="${esc(T('Remove the picture'))}" title="${esc(T('Remove'))}">${svgI('x', 12)}</button>`;
+  if (!isLocal(a)) return `<span class="th" title="${esc(a)}">${isPdf(a) ? `<img src="img?p=${encodeURIComponent(a)}&amp;pv=1" alt="" onerror="this.remove()"><span class="pdfb">PDF</span>` : isVideo(a) ? `<video src="img?p=${encodeURIComponent(a)}#t=0.1" muted preload="metadata"></video>` : `<img src="img?p=${encodeURIComponent(a)}" alt="" onerror="this.closest('.th').style.display='none'">`}${x}</span>`;
+  const f = a.f, n = esc(f.name || ''), fn = `<span class="fn">${n}</span>`;
+  const body = isDoc(f) ? `${fn}<span class="pdfb">PDF</span>` : isVid(f) ? `${fn}<video src="${a.u}#t=0.1" muted playsinline preload="metadata" onerror="this.remove()"></video>` : `${fn}<img src="${a.u}" alt="" onerror="this.remove()">`;
+  return `<span class="th${busy ? ' up' : ''}" title="${busy ? esc(T('uploading')) : n}">${body}${x}</span>`;
+}
 function paintAtt() {
-  const att = $('#att'), sig = attached.join('\n') + '|' + uploading;
+  const att = $('#att'), key = a => isLocal(a) ? a.u : a, sig = attached.map(key).join('\n') + '|' + sending.map(key).join('\n');
   if (att.dataset.sig === sig) return; att.dataset.sig = sig;
-  att.innerHTML = attached.map((p, i) => `<span class="th" title="${esc(p)}">${isPdf(p) ? `<img src="img?p=${encodeURIComponent(p)}&amp;pv=1" alt="" onerror="this.remove()"><span class="pdfb">PDF</span>` : isVideo(p) ? `<video src="img?p=${encodeURIComponent(p)}#t=0.1" muted preload="metadata"></video>` : `<img src="img?p=${encodeURIComponent(p)}" alt="" onerror="this.closest('.th').style.display='none'">`}<button type="button" class="x" data-i="${i}" aria-label="${esc(T('Remove the picture'))}" title="${esc(T('Remove'))}">${svgI('x', 12)}</button></span>`).join('') +
-    `<span class="th up" title="${esc(T('uploading'))}"></span>`.repeat(uploading);
-  att.hidden = !attached.length && !uploading;
+  att.innerHTML = sending.map(a => attTh(a, 0, true)).join('') + attached.map((a, i) => attTh(a, i, false)).join('');
+  att.hidden = !attached.length && !sending.length;
 }
 function refresh() {
   const t = getText(); box.classList.toggle('empty', !t.length); paintAtt(); histNote();
@@ -11246,7 +11277,7 @@ const stk = (() => {
   addEventListener('resize', () => { if (!d.hidden) place(); });
   return { open, close };
 })();
-$('#att').addEventListener('click', e => { const x = e.target.closest('.x'); if (x) { attached.splice(+x.dataset.i, 1); refresh(); if (!touch.matches) box.focus(); } });
+$('#att').addEventListener('click', e => { const x = e.target.closest('.x'); if (x) { attached.splice(+x.dataset.i, 1).forEach(dropLocal); refresh(); if (!touch.matches) box.focus(); } });
 $('#attachBtn').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = e => { addImages(e.target.files); e.target.value = ''; };
 $('#camBtn').onclick = () => $('#camIn').click();
@@ -11317,6 +11348,27 @@ box.addEventListener('keydown', e => {
     e.preventDefault(); $('#compose').requestSubmit();
   }
 });
+// a message's device files go up first (shown dimmed meanwhile), then the message with their paths; a failure puts the draft back
+let sendQ = Promise.resolve();
+async function sendJob(j) {
+  const local = j.items.filter(isLocal), paths = j.items.slice();
+  sending.push(...local); paintAtt();
+  try {
+    for (let i = 0; i < paths.length; i++) if (isLocal(paths[i])) { paths[i] = await upOne(paths[i]); sending.splice(sending.indexOf(j.items[i]), 1); paintAtt(); }
+    if (!ws || ws.readyState !== 1) throw new Error(T('not connected'));
+    if (j.card) ws.send(JSON.stringify({ say: j.card.name.replace(/\.steps$/, ''), to: [], reply: j.reply, doc: j.card }));
+    else ws.send(JSON.stringify({ say: [j.typed, ...paths].filter(Boolean).join('\n'), to: j.to, reply: j.reply, ...j.opt }));
+    local.forEach(dropLocal);
+  } catch (x) {
+    toast(T('upload failed: {e}', { e: x.message }));
+    for (const a of local) { const k = sending.indexOf(a); if (k >= 0) sending.splice(k, 1); }
+    attached.unshift(...j.items.map((a, i) => isLocal(paths[i]) ? a : paths[i]).filter(a => !attached.includes(a)));   // the uploaded ones as their paths: not sent twice
+    const cur = getText();
+    if (j.typed && !editing) setText(cur ? j.typed + '\n' + cur : j.typed, j.typed.length);
+    if (j.reply && !replyTo) setReply(j.reply);
+    rerender();
+  }
+}
 $('#compose').addEventListener('submit', e => {
   e.preventDefault();
   // items left empty at the end do not go: "- " would come out as a lone dash
@@ -11336,13 +11388,12 @@ $('#compose').addEventListener('submit', e => {
     return;
   }
   if ((!typed && !attached.length) || !ws || ws.readyState !== 1) return;
-  const text = [typed, ...attached].filter(Boolean).join('\n');
   // every @name in the text that is somebody here is a recipient; none = everyone
   const to = new Set();
   for (const m of typed.matchAll(/(^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)) { const a = agents.find(x => x.name.toLowerCase() === m[2].toLowerCase()); if (a) to.add(a.name); }
   const card = stepsPasted(typed);                      // a copied card with steps: it goes as the document it was
-  if (card) ws.send(JSON.stringify({ say: card.name.replace(/\.steps$/, ''), to: [], reply: replyTo ? replyTo.id : undefined, doc: card }));
-  else ws.send(JSON.stringify({ say: text, to: [...to], reply: replyTo ? replyTo.id : undefined, ...sendOptTake() }));
+  const job = { typed, items: attached.slice(), to: [...to], reply: replyTo ? replyTo.id : undefined, card, opt: card ? {} : sendOptTake() };
+  sendQ = sendQ.then(() => sendJob(job));               // in the order sent: a text after a picture waits for the picture's upload
   clearReply();
   box.innerHTML = ''; attached.length = 0; hideMention(); refresh(); histReset();
   if (touch.matches) box.blur(); else { box.focus(); requestAnimationFrame(() => { if (document.activeElement !== box) box.focus(); }); }
