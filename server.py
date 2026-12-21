@@ -4545,7 +4545,8 @@ async def api_pr(req: web.Request) -> web.Response:
 
 
 # ---- a pull request's changes inside the chat (the owner, #1192): the diff by files and hunks, a file whole (for the lines
-# around a change and the whole-file view), the comments on lines - kept here, never sent to GitHub
+# around a change and the whole-file view), the comments on lines - kept here and said in the chat;
+# to GitHub goes only the one the owner sends there (#5673)
 _PRD_CACHE: dict[str, tuple[float, dict]] = {}
 _PRF_CACHE: dict[str, str] = {}
 PR_COMMENTS_FILE = DATA / "pr_comments.json"
@@ -4806,8 +4807,39 @@ async def api_pr_file(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "text": _PRF_CACHE[key]})
 
 
+_PRC_SENDING: set[str] = set()                               # the comments on their way to GitHub: not sent twice
+
+
+async def pr_comment_github(repo: str, n: int, c: dict, sha: str) -> tuple[str, str]:
+    """a comment of the chat put on GitHub by this machine's gh sign-in: (its address there, "") or ("", why not). On the line
+    itself; a line GitHub does not take (one far from any change, opened in the viewer) - a comment of the pull request that
+    names the file and the line"""
+    def answer(out: bytes) -> dict:
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
+    # -f: the value as it is; -F would read a file for a text that begins with @
+    rc, out = await _gh("api", f"repos/{repo}/pulls/{n}/comments", "-f", f"body={c['text']}", "-f", f"commit_id={sha}", "-f", f"path={c['path']}",
+                        "-F", f"line={c['line']}", "-f", f"side={'LEFT' if c['side'] == 'old' else 'RIGHT'}")
+    d = answer(out)
+    if rc > 0 and str(d.get("status")) == "422":
+        where = f"`{c['path']}`, line {c['line']}"
+        if c["side"] == "new":
+            where = f"[{where}](https://github.com/{repo}/blob/{sha}/{urllib.parse.quote(c['path'])}?plain=1#L{c['line']})"
+        code = f"\n\n~~~\n{c['code']}\n~~~" if c.get("code", "").strip() else ""
+        rc, out = await _gh("api", f"repos/{repo}/issues/{n}/comments", "-f", f"body={where}{code}\n\n{c['text']}")
+        d = answer(out)
+    url = str(d.get("html_url") or "")
+    if rc == 0 and url.startswith("https://github.com/"):
+        return url, ""
+    return "", str(d.get("message") or "no answer, look there before you send it again")[:200]
+
+
 async def api_pr_comments(req: web.Request) -> web.Response:
-    """the comments on a pull request's lines: GET the list; POST {path, line, side, text, code} adds one, {del: id} takes yours away"""
+    """the comments on a pull request's lines: GET the list; POST {path, line, side, text, code} adds one, {del: id} takes yours
+    away, {gh: id, sha} puts one on GitHub - the owner alone: it goes out under the name of this machine's gh sign-in"""
     v = await need_viewer(req)
     ref = _pr_ref(req, v)
     if not ref:
@@ -4826,6 +4858,21 @@ async def api_pr_comments(req: web.Request) -> web.Response:
             if not c or (c["task"] != v["task"] and v["role"] != "owner"):
                 return web.json_response({"ok": False, "error": "not yours"})
             lst.remove(c)
+        elif q.get("gh"):
+            c, sha = next((c for c in lst if c["id"] == q["gh"]), None), str(q.get("sha") or "")
+            if v["role"] != "owner" or not GH:
+                return web.json_response({"ok": False, "error": "only the owner sends to GitHub" if GH else "no_gh"})
+            if not c or c.get("gh") or c["id"] in _PRC_SENDING or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                return web.json_response({"ok": False, "error": "bad_request"})
+            _PRC_SENDING.add(c["id"])
+            try:
+                url, why = await pr_comment_github(*ref, c, sha)
+            finally:
+                _PRC_SENDING.discard(c["id"])
+            if not url:
+                print(f"[prc] {key}: not sent to GitHub: {why}", flush=True)
+                return web.json_response({"ok": False, "error": why})
+            c["gh"] = url
         else:
             text, path = str(q.get("text") or "").strip()[:4000], str(q.get("path") or "")[:400]
             line, side = q.get("line"), q.get("side")
@@ -4836,7 +4883,7 @@ async def api_pr_comments(req: web.Request) -> web.Response:
         if not lst:
             PR_COMMENTS.pop(key, None)
         PR_COMMENTS_FILE.write_text(json.dumps(PR_COMMENTS, ensure_ascii=False))
-        print(f"[prc] {v['name']}: {key} {'-' if q.get('del') else '+'}", flush=True)
+        print(f"[prc] {v['name']}: {key} {'-' if q.get('del') else 'to GitHub' if q.get('gh') else '+'}", flush=True)
         await chat.watch_all({"type": "prc", "pr": key, "comments": PR_COMMENTS.get(key, [])})
     return web.json_response({"ok": True, "comments": PR_COMMENTS.get(key, [])})
 

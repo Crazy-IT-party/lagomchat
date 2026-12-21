@@ -78,8 +78,9 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
 - A GitHub PR link in a message becomes a card (title, state, CI, review, +/-). A click opens the diff viewer in the chat:
   ← → between files, ↑ ↓ between changes, the current change outlined, changed words highlighted inside lines.
 - Context lines around each change can be expanded step by step, or the whole file shown.
-- Comments on any line are kept in the chat (not posted to GitHub), shown to everyone live, and optionally also sent
-  as a reply to the agent that posted the PR, with the file, line and code.
+- Comments on any line are kept in the chat, shown to everyone live, and said in it as a reply to the agent that posted the
+  PR, with the file, line and code. The owner can also send a comment to GitHub: a tick in the comment's box, or the button
+  on a comment later. It is posted under the name of this machine's `gh` sign-in.
 - The people's cameras stay visible on top of the viewer.
 - The viewer goes through this machine's `gh` sign-in. The owner sees any PR; a guest only those of the repos listed in the
   chat's `repos` (`.lagomchat/config.json`, `owner/name` or `owner/*` a line; none: no PR at all).
