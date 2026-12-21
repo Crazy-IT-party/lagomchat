@@ -6251,8 +6251,10 @@ async function swapCss() {
     if (m) { document.querySelector('style').textContent = m[1]; render(); paintAgents(); paintPeople(); }
   } catch { keepAndReload(); }
 }
-// the files still on the device (#5638) cannot ride in sessionStorage: they wait in the page's IndexedDB over the reload
-function keptFiles(files) {
+// the files still on the device (#5638) cannot ride in sessionStorage: they wait in the page's IndexedDB over the reload, each tab's
+// under a key of its own (a new version reloads all the tabs of a chat at once); what a tab never came back for goes after a minute
+const KEEP_MS = 60000;
+function keptFiles(key, files) {
   return new Promise(ok => {
     try {
       const rq = indexedDB.open('ac_keep', 1);
@@ -6260,7 +6262,8 @@ function keptFiles(files) {
       rq.onerror = () => ok(null);
       rq.onsuccess = () => {
         const tx = rq.result.transaction('f', 'readwrite'), st = tx.objectStore('f'); let got = null;
-        if (files) st.put(files, 'files'); else { const g = st.get('files'); g.onsuccess = () => { got = g.result || null; }; st.delete('files'); }
+        if (files) st.put(files, key); else if (key) { const g = st.get(key); g.onsuccess = () => { got = g.result || null; }; st.delete(key); }
+        const all = st.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (!(Date.now() - parseInt(k, 10) < KEEP_MS)) st.delete(k); };
         tx.oncomplete = () => { rq.result.close(); ok(files ? true : got); }; tx.onerror = tx.onabort = () => { rq.result.close(); ok(null); };
       };
     } catch { ok(null); }
@@ -6270,11 +6273,11 @@ let reloading = false;
 async function keepAndReload() {
   if (reloading) return; reloading = true;
   await sendQ;                                           // a message being sent goes out first
-  const files = attached.filter(isLocal).map(a => a.f);
+  const files = attached.filter(isLocal).map(a => a.f), key = files.length ? `${Date.now()}-${Math.random().toString(36).slice(2)}` : '';
   try {
     writeUrl();
-    if (files.length && !(await keptFiles(files))) throw 0;
-    sessionStorage.setItem('ac_keep', JSON.stringify({ text: editing ? editing.keep : getText(), attached: attached.filter(a => !isLocal(a)), files: files.length, reply: replyTo && replyTo.id,
+    if (key && !(await keptFiles(key, files))) throw 0;
+    sessionStorage.setItem('ac_keep', JSON.stringify({ text: editing ? editing.keep : getText(), attached: attached.filter(a => !isLocal(a)), files: key, reply: replyTo && replyTo.id,
       open: [...document.querySelectorAll('.ag.open')].map(x => x.dataset.task), at: Date.now() }));
   } catch { /* nothing kept: a plain reload */ }
   location.reload();
@@ -6283,10 +6286,10 @@ async function keepAndReload() {
 function restoreKept() {
   let k = null;
   try { k = JSON.parse(sessionStorage.getItem('ac_keep') || 'null'); sessionStorage.removeItem('ac_keep'); } catch { return; }
-  if (!k || Date.now() - k.at > 60000) return;
+  if (!k || Date.now() - k.at > KEEP_MS) { keptFiles(); return; }
   if (k.text) setText(k.text, k.text.length);
   for (const pth of k.attached || []) if (!attached.includes(pth)) attached.push(pth);
-  if (k.files) keptFiles().then(fs => { if (fs?.length) { for (const f of fs) attached.push({ f, u: URL.createObjectURL(f) }); rerender(); } });
+  if (k.files) keptFiles(k.files).then(fs => { if (fs?.length) { for (const f of fs) attached.push({ f, u: URL.createObjectURL(f) }); rerender(); } });
   if (k.reply) setReply(k.reply);
   for (const t of k.open || []) document.querySelector(`.ag[data-task="${CSS.escape(t)}"]`)?.classList.add('open');
   rerender();
@@ -10859,6 +10862,7 @@ function paintAtt() {
 }
 function refresh() {
   const t = getText(); box.classList.toggle('empty', !t.length); paintAtt(); histNote();
+  if (!t.trim() && !attached.length) SOPT.at = SOPT.ttl = 0;   // a time put back with a draft that did not go (sendJob) is that draft's: not the next message's
   sendBtn.disabled = (!t.trim() && !attached.length) || !ws || ws.readyState !== 1;
 }
 const grow = refresh;
@@ -11393,6 +11397,7 @@ async function sendJob(j) {
     const cur = getText();
     if (j.typed && !editing) setText(cur ? j.typed + '\n' + cur : j.typed, j.typed.length);
     if (j.reply && !replyTo) setReply(j.reply);
+    if (!SOPT.spoiler && !SOPT.at && !SOPT.ttl) { Object.assign(SOPT, j.opt); sendBtn.classList.toggle('spoil-on', SOPT.spoiler); }   // a spoiler stays one, a message for later does not go at once
     rerender();
   }
 }
