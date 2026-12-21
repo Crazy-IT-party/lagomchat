@@ -5887,7 +5887,9 @@ function seenFrom(id) {
   seenMax = id; store('ac_seen', String(id));
   if (firstUnread > 0 && firstUnread <= id) firstUnread = -1;
 }
-const lastMsgId = () => { for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'msg') return events[i].id; return 0; };
+// the newest message by its id, not by its place: one synced from Telegram stands by its time there (e.o), before messages with
+// smaller ids, and the last by place left it unread for ever - the rails of the other chats count by id (the owner, #5705)
+const lastMsgId = () => { let m = 0; for (const e of events) if (e.kind === 'msg' && e.id > m) m = e.id; return m; };
 function markSeen() { badgeRead(); if (document.hidden) return; const m = lastMsgId(); if (m > seenMax) { seenMax = m; store('ac_seen', String(m)); } if (m) mySeenHere(m); }
 function toFirstUnread() {
   const id = firstUnread > 0 ? firstUnread : (events.find(e => e.kind === 'msg' && e.o == null && e.id > seenMax && !isMine(e.task)) || {}).id;
