@@ -125,7 +125,7 @@ def listing(reg: dict) -> list[dict]:
     tgl = tg_login()                                  # the install's, read once, not once a chat
     return [{"slug": k, "title": title_of(c), "url": lagomcfg.chat_url(c), "port": c["port"], "main": bool(c.get("main")),
              "running": listening(c["port"]), "created": c.get("created"), "icon": c.get("icon") or {},
-             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "turns": c.get("agent_turns", 10), "tg": tg_state(c), "tgt": tg_title(c), "tgl": tgl} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
+             "off": c.get("features_off") or [], "types": c.get("agent_types") or ["claude"], "turns": lagomcfg.turns_norm(c.get("agent_turns")), "tg": tg_state(c), "tgt": tg_title(c), "tgl": tgl} for k, c in sorted(reg.items(), key=lambda kv: (not kv[1].get("main"), kv[1].get("created") or 0))]
 
 
 # ---------------------------------------------------------------- Cloudflare
@@ -423,7 +423,7 @@ def agent_turns(slug: str, n: str | None) -> dict:
             raise Fail(f"agent-turns: a whole number 0..{lagomcfg.AGENT_TURNS_MAX} (0: no limit), not {n!r}")
         c["agent_turns"] = int(n)
         save(reg)
-    return {"slug": slug, "turns": c.get("agent_turns", 10)}
+    return {"slug": slug, "turns": lagomcfg.turns_norm(c.get("agent_turns"))}
 
 
 def tg_state(c: dict) -> str:

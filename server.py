@@ -4880,7 +4880,7 @@ async def api_pr_comments(req: web.Request) -> web.Response:
                 return web.json_response({"ok": False, "error": "bad_request"})
             lst.append({"id": secrets.token_hex(5), "path": path, "line": line, "side": side, "text": text, "code": str(q.get("code") or "")[:300],
                         "by": v["name"], "task": v["task"], "ts": round(time.time(), 1)})
-        if not lst:
+        if not PR_COMMENTS.get(key):                         # the list as it is now: it may have changed while one was going to GitHub
             PR_COMMENTS.pop(key, None)
         PR_COMMENTS_FILE.write_text(json.dumps(PR_COMMENTS, ensure_ascii=False))
         print(f"[prc] {v['name']}: {key} {'-' if q.get('del') else 'to GitHub' if q.get('gh') else '+'}", flush=True)
@@ -5070,7 +5070,7 @@ async def api_chats(req: web.Request) -> web.Response:
                 n = int(q.get("n"))
             except (TypeError, ValueError):
                 return web.json_response({"ok": False, "error": "a whole number, 0: no limit"})
-            args = ["agent-turns", slug, str(max(0, min(1000, n)))]
+            args = ["agent-turns", slug, str(n)]          # chats.py knows the limits
         elif op == "tg" and slug:                         # the chat's sync with Telegram paused / resumed (the owner #4931)
             args = ["tg", slug, "--on" if q.get("on") else "--off"]
         elif op == "tg_set" and slug and re.fullmatch(r"-?\d{1,20}", str(q.get("peer") or "")):   # set up from the menu (#4939)
@@ -10053,8 +10053,9 @@ def main():
     drop_keyless()
     if UPLOADS.is_dir():                              # two weeks, then gone
         for f in (*UPLOADS.iterdir(), *(PDF_PV.iterdir() if PDF_PV.is_dir() else ())):
-            if f.is_file() and time.time() - f.stat().st_mtime > UP_KEEP:
-                f.unlink(missing_ok=True)
+            with contextlib.suppress(FileNotFoundError):  # the chats of a machine share the folder: another one, starting too, was first
+                if f.is_file() and time.time() - f.stat().st_mtime > UP_KEEP:
+                    f.unlink()
     app.router.add_get("/", page)
     app.router.add_get("/split", split_page)
     # plugins of this install (`plugins` in .lagomchat/config.json, or LAGOMCHAT_PLUGINS="a.b,c.d"): modules beside this file,
