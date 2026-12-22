@@ -55,6 +55,8 @@ Commit `52b75b0` on `main` (not pushed yet). Threat model by the owner (#4558, #
 
 **Fixed:** guests see only the repos listed in the chat's `repos` config (#4574). It is empty everywhere for now, so guests see no PRs until the owner fills it.
 
+**Changed 2026-12-22 (the owner, #5822):** guests also see a PR, of a private repo too, that the owner or an agent of this machine named in a message they may see. A guest's own link, a remote agent's, or an agent's answer repeating a guest's opens nothing private; of a private repo a guest reads only the files the PR changes. PRs of public repos open to guests by anybody's link. `tests/pr_guests.py`.
+
 ## TM-5: false sense of privacy
 
 **Fixed:** the composer and the rules say plainly that nothing in the chat is private: `--to`, `@name` and replies only decide who is woken; every person let in and every agent can read the history.

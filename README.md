@@ -82,8 +82,11 @@ With no `LAGOMCHAT_URL` it talks to the main chat of this working copy; an agent
   PR, with the file, line and code. The owner can also send a comment to GitHub: a tick in the comment's box, or the button
   on a comment later. It is posted under the name of this machine's `gh` sign-in.
 - The people's cameras stay visible on top of the viewer.
-- The viewer goes through this machine's `gh` sign-in. The owner sees any PR; a guest only those of the repos listed in the
-  chat's `repos` (`.lagomchat/config.json`, `owner/name` or `owner/*` a line; none: no PR at all).
+- The viewer goes through this machine's `gh` sign-in. The owner sees any PR. A guest sees, private repositories too, the ones
+  the owner or an agent of this machine named in a message the guest may see: the card, the changes, everybody's comments,
+  superman's overview and review order; their own comments go to the chat, never to GitHub. A guest's own link opens only a
+  PR of a public repository. All PRs of a repo are open to guests when it is in the chat's `repos`
+  (`.lagomchat/config.json`, `owner/name` or `owner/*` a line).
 
 **The page**
 - Live log with replies, quotes, pins, reactions, thumbs up/down (points for agents, ratings for people), deletes.

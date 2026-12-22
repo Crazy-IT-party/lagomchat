@@ -227,11 +227,28 @@ def import_order(old: list[dict], new: list[dict]) -> dict[int, float]:
     return out
 
 
+# a pull request named in a message, as the page finds it (PR_RE in index.html): its address, or owner/name#n; not in a code block
+PR_NAMED_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)|(?<![\w/.-])([\w.-]+/[\w.-]+)#(\d+)\b", re.A)
+
+
+def pr_keys(text: str) -> set[str]:
+    if "#" not in text and "/pull/" not in text:
+        return set()
+    return {f"{m[1] or m[3]}#{m[2] or m[4]}".lower() for m in PR_NAMED_RE.finditer(re.sub(r"```[\s\S]*?```", "", text))}
+
+
+def pr_opener(e: dict) -> bool:
+    """a message of the owner's or of an agent of this machine: no other person's, no remote agent's, not the chat's own on a knock"""
+    t = str(e["task"])
+    return t == USER["task"] or not t.startswith(("user", "remote-", "knock"))
+
+
 class Chat:
     def __init__(self):
         DATA.mkdir(parents=True, exist_ok=True)
         self.jsonl, self.txt = DATA / "chat.jsonl", DATA / "chat.log"
         self.events: list[dict] = []
+        self.prs: dict[str, dict[int, dict]] = {}  # "owner/name#n" in small letters -> the messages that name it (pr_named)
         self.agents: dict[str, dict] = {}          # task -> the agent as its hello said
         self.former: dict[str, str] = {}           # a name an agent had before a rename -> its task (--to the old name)
         self.listeners: dict[str, set] = {}        # task -> /listen sockets
@@ -545,6 +562,7 @@ class Chat:
                     r_ = json.loads(s_)
                     if int(r_["id"]) in byid:
                         byid[int(r_["id"])]["text"], byid[int(r_["id"])]["edited"] = str(r_["text"]), float(r_["ts"])
+                        self.prs_of(byid[int(r_["id"])])
                 except (ValueError, KeyError, TypeError):
                     pass
         # who has seen a message (the owner, #2930): message id -> {the person's id: when}. The page tells when a message stood on
@@ -578,6 +596,7 @@ class Chat:
         if e.get("fwd"):
             e["fwd"] = True        # forwarded before #4187 carried from whom and from which chat: not shown, not sent to pages
         self.events.append(e)
+        self.prs_of(e)
         if e.get("gone_at"):
             self.gone_due[e["id"]] = e["gone_at"]
         t = e["task"]
@@ -829,6 +848,21 @@ class Chat:
         if r and not self.sees(r["id"], start):
             e = dict(e, reply={"id": r["id"], "agent": r["agent"], "text": "(a message from before you came)"})
         return e
+
+    def prs_of(self, e: dict) -> None:
+        """note the pull requests a message names (again after an edit: what it named before stays noted, see pr_named)"""
+        if e["kind"] == "msg":
+            for k in pr_keys(e.get("text") or ""):
+                self.prs.setdefault(k, {})[e["id"]] = e
+
+    def pr_named(self, key: str, start: int) -> bool:
+        """whether the pull request is one the chat shows to a person let in at `start` (the owner, #5822): a message they may see
+        names it, the owner's own or an agent's of this machine. A person's message, or an agent's from elsewhere, opens nothing -
+        a link to any private repository would - and neither does an agent's answer that repeats what such a one named first"""
+        ms = sorted(self.prs.get(key.lower(), {}).values(), key=lambda e: e["id"])
+        first = bool(ms) and pr_opener(ms[0])
+        return any(pr_opener(e) and (first or e["task"] == USER["task"]) and e["id"] not in self.deleted and self.sees(e["id"], start)
+                   and key.lower() in pr_keys(e.get("text") or "") for e in ms)
 
     def pics_of(self, e: dict) -> list[str]:
         """note the pictures a message names (again after an edit); returns the ones not looked at by the model yet"""
@@ -1453,6 +1487,7 @@ class Chat:
         with self.edits_file.open("a") as f:
             f.write(json.dumps({"id": mid, "ts": now, "text": text, "was": e["text"]}, ensure_ascii=False) + "\n")
         e["text"], e["edited"] = text, now
+        self.prs_of(e)
         await asyncio.to_thread(self.vec.drop, {mid})            # the search by meaning takes the new text in
         await asyncio.to_thread(self.pvec.drop, {mid})
         await self.talks_forget({mid})
@@ -1611,6 +1646,9 @@ class Chat:
             self.pic_text.pop(i, None)
             for p in self.pics.pop(i, ()):
                 self.pic_ids.get(p, set()).discard(i)
+        for ms in self.prs.values():
+            for i in [i for i in ids & ms.keys() if pr_opener(ms[i])]:
+                del ms[i]
         self.cctr_drop(ids)
         self.pad_drop(ids)
         await self.watch_all({"type": "purged", "ids": sorted(ids), "first": okey(self.events[0]) if self.events else 0})
@@ -2057,8 +2095,8 @@ class Chat:
             if me and me["role"] != "owner" and m.get("type") in ("ack", "del"):
                 if not self.sees(m.get("id", 0), self.start_for(me)):
                     continue
-            if m.get("type") in ("prg", "prc") and not (me and pr_allowed(me, str(m.get("pr") or "").split("#")[0])):
-                continue                             # a PR's guide and comments: only to who may see its repo (TM-4, release audit 0.19.0)
+            if m.get("type") in ("prg", "prc") and not (me and pr_allowed(me, str(m.get("pr") or ""))):
+                continue                             # a PR's guide and comments: only to who may see it (TM-4, release audit 0.19.0)
             await send(ws, s)
 
     async def agent_ctl(self, a: dict, act: str) -> None:
@@ -4514,13 +4552,10 @@ async def api_x(req: web.Request) -> web.Response:
 async def api_pr(req: web.Request) -> web.Response:
     """a pull request named in a message (the owner, #1091): its card, through gh with the chat machine's GitHub sign-in -
     so only for the verified ones on the page; kept a minute"""
-    v = await need_viewer(req)
-    ref = _pr_ref(req)
+    ref = await _pr_ref(req, await need_viewer(req))
     if not ref or not GH:
         return web.json_response({"ok": False, "error": "bad_request" if GH else "no_gh"})
     repo, n = ref
-    if not pr_allowed(v, repo):
-        return web.json_response({"ok": False, "error": "not_found"})
     key = f"{repo}#{n}"
     hit = _PR_CACHE.get(key)
     if hit and time.time() - hit[0] < 60:
@@ -4557,25 +4592,42 @@ except (OSError, ValueError):
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$")
 
 
-def _pr_ref(req: web.Request, v: dict | None = None) -> tuple[str, int] | None:
-    """the PR a request names; with the viewer, None too for a repo not on the chat's list (pr_allowed)"""
+async def _pr_ref(req: web.Request, v: dict) -> tuple[str, int] | None:
+    """the PR a request names; None too for one this person may not see (pr_allowed)"""
     repo, n = req.query.get("r", ""), req.query.get("n", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or not n.isdigit() or len(n) > 8:
         return None
-    if v is not None and not pr_allowed(v, repo):
+    key = f"{repo}#{int(n)}"
+    if v["role"] != "owner" and chat.prs.get(key.lower()):    # named here by anybody: a public repository's is everybody's to see
+        await _pr_public(repo.lower())
+    if not pr_allowed(v, key):
         return None
     return repo, int(n)
 
 
-def pr_allowed(v: dict, repo: str) -> bool:
-    """the PR viewer reads GitHub with this machine's gh sign-in: a guest sees only the repos of the chat's list - `repos` of the
-    chat in .lagomchat/config.json, the conf file pr_repos, owner/name or owner/* a line (threat model TM-4, the owner #4574);
-    the owner any"""
+_PR_PUBLIC: dict[str, tuple[float, bool]] = {}              # owner/name -> (when asked, whether anybody may read it on GitHub)
+
+
+async def _pr_public(repo: str) -> None:
+    """ask GitHub, once an hour, whether the repository is public: what pr_allowed goes by"""
+    if GH and time.time() - _PR_PUBLIC.get(repo, (0, False))[0] > 3600:
+        rc, out = await _gh("api", f"repos/{repo}", "--jq", ".visibility", timeout=15)
+        if len(_PR_PUBLIC) > 1000:
+            _PR_PUBLIC.clear()
+        _PR_PUBLIC[repo] = (time.time(), rc == 0 and out.strip() == b"public")
+
+
+def pr_allowed(v: dict, key: str) -> bool:
+    """the PR viewer reads GitHub with this machine's gh sign-in (threat model TM-4, the owner #4574): the owner sees any pull
+    request, a guest the ones named to them in the chat (Chat.pr_named, the owner #5822), those of public repositories, and all of
+    the repos of the chat's list - `repos` of the chat in .lagomchat/config.json, the conf file pr_repos, owner/name or owner/* a line"""
     if v.get("role") == "owner":
         return True
-    o, _, name = repo.lower().partition("/")
+    if v.get("role") != "verified":
+        return False
+    repo = key.lower().partition("#")[0]
     ok = {x.lower() for x in auth.conf_lines("pr_repos")}
-    return f"{o}/{name}" in ok or f"{o}/*" in ok
+    return repo in ok or f"{repo.partition('/')[0]}/*" in ok or _PR_PUBLIC.get(repo, (0, False))[1] or chat.pr_named(key, chat.start_for(v))
 
 
 async def _gh(*args: str, timeout: float = 30, limit: int = 30_000_000) -> tuple[int, bytes]:
@@ -4736,7 +4788,7 @@ async def _pr_diff_local(repo: str, base: str, head: str) -> bytes | None:
 
 
 async def api_pr_diff(req: web.Request) -> web.Response:
-    ref = _pr_ref(req, await need_viewer(req))
+    ref = await _pr_ref(req, await need_viewer(req))
     if not ref or not GH:
         return web.json_response({"ok": False, "error": "bad_request" if GH else "no_gh"})
     return web.json_response(await _pr_diff(*ref))
@@ -4790,12 +4842,14 @@ async def _pr_diff_load(repo: str, n: int) -> dict:
 async def api_pr_file(req: web.Request) -> web.Response:
     """a file of the pull request whole, at its head (or the base for a deleted one): only the PR's own commits"""
     v = await need_viewer(req)
-    ref, path, sha = _pr_ref(req, v), req.query.get("path", ""), req.query.get("sha", "")
+    ref, path, sha = await _pr_ref(req, v), req.query.get("path", ""), req.query.get("sha", "")
     if not ref or not GH or not re.fullmatch(r"[0-9a-f]{40}", sha) or not path or ".." in path.split("/") or len(path) > 400:
         return web.json_response({"ok": False, "error": "bad_request"})
     d = await _pr_diff(*ref, fresh=3600)                     # the one the viewer has open (asked anew after a restart of the chat)
     if sha not in (d.get("head"), d.get("base")):
         return web.json_response({"ok": False, "error": "not this pull request's commit"})
+    if v["role"] != "owner" and not any(path in (f["path"], f["old"]) for f in d["files"]):
+        return web.json_response({"ok": False, "error": "not_found"})      # a guest: the files it changes, not the whole repository
     key = f"{ref[0]}@{sha}:{path}"
     if key not in _PRF_CACHE:
         rc, out = await _gh("api", "-H", "Accept: application/vnd.github.raw", f"repos/{ref[0]}/contents/{urllib.parse.quote(path)}?ref={sha}", timeout=30, limit=3_000_000)
@@ -4841,7 +4895,7 @@ async def api_pr_comments(req: web.Request) -> web.Response:
     """the comments on a pull request's lines: GET the list; POST {path, line, side, text, code} adds one, {del: id} takes yours
     away, {gh: id, sha} puts one on GitHub - the owner alone: it goes out under the name of this machine's gh sign-in"""
     v = await need_viewer(req)
-    ref = _pr_ref(req, v)
+    ref = await _pr_ref(req, v)
     if not ref:
         return web.json_response({"ok": False, "error": "bad_request"})
     key = f"{ref[0]}#{ref[1]}"
@@ -4975,7 +5029,7 @@ async def api_pr_review(req: web.Request) -> web.Response:
     """a person's review of a pull request: GET {viewed: {path: fingerprint}, guide}; POST {path, sig, on} marks a file viewed or
     not, {clear: true} takes every mark of theirs away"""
     v = await need_viewer(req)
-    ref = _pr_ref(req, v)
+    ref = await _pr_ref(req, v)
     if not ref:
         return web.json_response({"ok": False, "error": "bad_request"})
     key, vk = f"{ref[0]}#{ref[1]}", viewer_key(v)

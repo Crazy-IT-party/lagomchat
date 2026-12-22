@@ -57,8 +57,9 @@ CONF_FILES = {
     "agent": ("agent.json", "secret-json"),
     # the side panel's widgets turned off for this chat (the owner, #4098): surveys / events / parcels, one a line; none: all on
     "features_off": ("features_off", "lines"),
-    # the GitHub repos whose pull requests the chat's PR viewer shows to its guests, owner/name or owner/* a line (threat model
-    # TM-4, the owner #4574): the viewer goes through this machine's gh sign-in; none: guests get no PR at all, the owner any
+    # the GitHub repos all of whose pull requests the chat's PR viewer shows to its guests, owner/name or owner/* a line (threat
+    # model TM-4, the owner #4574): the viewer goes through this machine's gh sign-in; none: guests get the ones the owner or an
+    # agent named to them in the chat (#5822) and public ones, the owner any
     "repos": ("pr_repos", "lines"),
     # the kinds of agent whose hello the chat takes, by what each says it runs in (the owner, #4721, #4725): claude / codex /
     # cursor / pi / other, one a line; none: Claude Code alone

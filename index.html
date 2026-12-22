@@ -4914,7 +4914,7 @@ function prCards(t) {
   return keys.slice(0, 3).map(k => { prFetch(k); const c = PRC[k]; return `<div class="prc" data-pr="${esc(k)}">${c && c.pr ? prCard(c.pr, k) : ''}</div>`; }).join('');
 }
 function prFetch(k) {
-  const c = PRC[k]; if (c && (c.busy || Date.now() - c.at < 120000)) return;
+  const c = PRC[k]; if (c && (c.busy || Date.now() - c.at < (c.pr ? 120000 : 15000))) return;      // none: asked again soon, the owner may have named it since
   const [r, n] = k.split('#');
   PRC[k] = { ...(c || {}), busy: true, at: Date.now() };
   fetch(`api/pr?r=${encodeURIComponent(r)}&n=${n}`).then(x => x.json()).catch(() => ({})).then(d => {
